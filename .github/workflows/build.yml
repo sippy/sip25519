@@ -23,15 +23,20 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip xml2rfc
 
+      - name: Verify cryptographic fixtures and draft examples
+        run: make check-vectors
+
       - name: Build generated draft files
-        run: make clean all XML2RFC=xml2rfc
+        run: |
+          SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make clean all XML2RFC=xml2rfc
+          echo "DRAFT_TXT=$(make -s text-path)" >> "$GITHUB_ENV"
 
       - name: Commit generated files on master
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add README.md RFC/draft-sip-digest-auth-X25519-Ristretto255-Schnorr.txt
+          git add README.md "$DRAFT_TXT"
           if ! git diff --cached --quiet; then
             git commit -m "Regenerate draft outputs"
             git push
@@ -40,13 +45,17 @@ jobs:
       - name: Check generated files are current
         if: github.event_name != 'push' || github.ref != 'refs/heads/master'
         run: |
-          git diff --exit-code -- README.md RFC/draft-sip-digest-auth-X25519-Ristretto255-Schnorr.txt
-          test -z "$(git status --porcelain -- README.md RFC/draft-sip-digest-auth-X25519-Ristretto255-Schnorr.txt)"
+          git diff --exit-code -- README.md "$DRAFT_TXT"
+          test -z "$(git status --porcelain -- README.md "$DRAFT_TXT")"
+
+      - name: Stamp submission artifacts with today's UTC date
+        run: make all XML2RFC=xml2rfc
 
       - name: Upload generated artifacts
         uses: actions/upload-artifact@v7
         with:
           name: generated-draft
           path: |
+            build/draft-*.xml
             README.md
-            RFC/draft-sip-digest-auth-X25519-Ristretto255-Schnorr.txt
+            ${{ env.DRAFT_TXT }}

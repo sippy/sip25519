@@ -4,12 +4,12 @@
      version="3"
      category="std"
      consensus="true"
-     docName="draft-sip-digest-auth-x25519-ristretto255-schnorr-00"
+     docName="@DRAFT_NAME@"
      ipr="trust200902"
      submissionType="IETF">
   <front>
     <title abbrev="SIP Digest Public-Key Authentication">SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs</title>
-    <seriesInfo name="Internet-Draft" value="draft-sip-digest-auth-x25519-ristretto255-schnorr-00"/>
+    <seriesInfo name="Internet-Draft" value="@DRAFT_NAME@"/>
     <author fullname="Maksym Sobolyev" initials="M." surname="Sobolyev">
       <organization>Sippy Software, Inc.</organization>
       <address>
@@ -23,7 +23,7 @@
         <email>sobomax@sippysoft.com</email>
       </address>
     </author>
-    <date year="2026" month="May" day="29"/>
+    <date year="@YEAR@" month="@MONTH@" day="@DAY@"/>
     <area>ART</area>
     <workgroup>Internet Engineering Task Force</workgroup>
     <keyword>SIP</keyword>

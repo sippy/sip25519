@@ -4,13 +4,13 @@
 
 Internet Engineering Task Force                              M. Sobolyev
 Internet-Draft                                      Sippy Software, Inc.
-Intended status: Standards Track                             29 May 2026
-Expires: 30 November 2026
+Intended status: Standards Track                         3 December 2026
+Expires: 6 June 2027
 
 
  SIP Digest Authentication with X25519 Shared Secrets and Ristretto255
                              Schnorr Proofs
-          draft-sip-digest-auth-x25519-ristretto255-schnorr-00
+          draft-sip-digest-auth-x25519-ristretto255-schnorr-01
 
 Abstract
 
@@ -41,7 +41,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 30 November 2026.
+   This Internet-Draft will expire on 6 June 2027.
 
 Copyright Notice
 
@@ -53,9 +53,9 @@ Copyright Notice
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 1]
+Sobolyev                   Expires 6 June 2027                  [Page 1]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    This document is subject to BCP 78 and the IETF Trust's Legal
@@ -109,9 +109,9 @@ Table of Contents
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 2]
+Sobolyev                   Expires 6 June 2027                  [Page 2]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
      13.6.  R25519-SCHNORR-SHA256 Transaction (alternative: no
@@ -165,9 +165,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 3]
+Sobolyev                   Expires 6 June 2027                  [Page 3]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 2.  Motivation
@@ -221,9 +221,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 4]
+Sobolyev                   Expires 6 June 2027                  [Page 4]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    authorization policy, or authentication of individual SIP requests
@@ -277,9 +277,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 5]
+Sobolyev                   Expires 6 June 2027                  [Page 5]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    ALPHA, DIGIT, and DQUOTE are defined by [RFC5234].  EQUAL is
@@ -333,9 +333,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 6]
+Sobolyev                   Expires 6 June 2027                  [Page 6]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    The parameter is used by R25519-SCHNORR-SHA256 to allow the UAS to
@@ -389,9 +389,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 7]
+Sobolyev                   Expires 6 June 2027                  [Page 7]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    Unless otherwise stated, SIP and Digest string fields are encoded
@@ -445,9 +445,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 8]
+Sobolyev                   Expires 6 June 2027                  [Page 8]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    When qop=auth-int is used, the authentication calculation includes
@@ -501,9 +501,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026                [Page 9]
+Sobolyev                   Expires 6 June 2027                  [Page 9]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 Authorization: Digest
@@ -557,9 +557,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 10]
+Sobolyev                   Expires 6 June 2027                 [Page 10]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    The response value is encoded as lowercase hexadecimal SHA-256
@@ -613,9 +613,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 11]
+Sobolyev                   Expires 6 June 2027                 [Page 11]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 Authorization: Digest
@@ -669,9 +669,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 12]
+Sobolyev                   Expires 6 June 2027                 [Page 12]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 9.1.  Optional Authenticated Server Challenge Request
@@ -725,9 +725,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 13]
+Sobolyev                   Expires 6 June 2027                 [Page 13]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 SIP/2.0 401 Unauthorized
@@ -781,9 +781,9 @@ Content-Length: 0
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 14]
+Sobolyev                   Expires 6 June 2027                 [Page 14]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    The UAC verifies by recomputing the transcript and checking s_s * G
@@ -837,9 +837,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 15]
+Sobolyev                   Expires 6 June 2027                 [Page 15]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 10.  Verification Rules
@@ -893,9 +893,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 16]
+Sobolyev                   Expires 6 June 2027                 [Page 16]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 11.  Replay Protection
@@ -949,9 +949,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 17]
+Sobolyev                   Expires 6 June 2027                 [Page 17]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    200 OK (with the SDP answer and a Contact) and the dialog ACK (new
@@ -1005,9 +1005,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 18]
+Sobolyev                   Expires 6 June 2027                 [Page 18]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    ACK sip:bob@sip.example.net SIP/2.0
@@ -1061,9 +1061,9 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 19]
+Sobolyev                   Expires 6 June 2027                 [Page 19]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    SIP/2.0 200 OK
@@ -1117,9 +1117,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 20]
+Sobolyev                   Expires 6 June 2027                 [Page 20]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 13.3.  X25519-HMAC-SHA256 Transaction
@@ -1173,9 +1173,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 21]
+Sobolyev                   Expires 6 June 2027                 [Page 21]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    ACK sip:bob@sip.example.net SIP/2.0
@@ -1229,9 +1229,9 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 22]
+Sobolyev                   Expires 6 June 2027                 [Page 22]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    SIP/2.0 200 OK
@@ -1285,9 +1285,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 23]
+Sobolyev                   Expires 6 June 2027                 [Page 23]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 13.5.  R25519-SCHNORR-SHA256 Transaction
@@ -1341,9 +1341,9 @@ Content-Length: 0
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 24]
+Sobolyev                   Expires 6 June 2027                 [Page 24]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    ACK sip:bob@sip.example.net SIP/2.0
@@ -1397,9 +1397,9 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 25]
+Sobolyev                   Expires 6 June 2027                 [Page 25]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    SIP/2.0 200 OK
@@ -1453,9 +1453,9 @@ Authorization: Digest
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 26]
+Sobolyev                   Expires 6 June 2027                 [Page 26]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 14.  IANA Considerations
@@ -1509,9 +1509,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 27]
+Sobolyev                   Expires 6 June 2027                 [Page 27]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    of an untrusted challenge.  Generate separate private keys for X25519
@@ -1565,9 +1565,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 28]
+Sobolyev                   Expires 6 June 2027                 [Page 28]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    Nonce freshness, nonce-count validation, client nonce validation, and
@@ -1621,9 +1621,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 29]
+Sobolyev                   Expires 6 June 2027                 [Page 29]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
    [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
@@ -1677,9 +1677,9 @@ Internet-Draft    SIP Digest Public-Key Authentication          May 2026
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 30]
+Sobolyev                   Expires 6 June 2027                 [Page 30]
 
-Internet-Draft    SIP Digest Public-Key Authentication          May 2026
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 Author's Address
@@ -1733,4 +1733,4 @@ Author's Address
 
 
 
-Sobolyev                Expires 30 November 2026               [Page 31]
+Sobolyev                   Expires 6 June 2027                 [Page 31]

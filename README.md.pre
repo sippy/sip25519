@@ -3,3 +3,11 @@
 <!-- Generated content below. Edit README.md.pre for the preamble. -->
 
 [Informative provisioning example for Sippy B2BUA](PROVISIONING.md)
+
+Edit the unversioned draft XML; `VERSION` selects the two-digit draft revision.
+`make` produces the submission XML in `build/` and renders the README and RFC
+text from it.
+
+Run `make` on the submission date. It stamps the generated XML with the
+current UTC date, even without a clean build. To reproduce the checked-in
+outputs instead, run `SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make`.

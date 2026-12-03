@@ -4,9 +4,17 @@
 
 [Informative provisioning example for Sippy B2BUA](PROVISIONING.md)
 
+Edit the unversioned draft XML; `VERSION` selects the two-digit draft revision.
+`make` produces the submission XML in `build/` and renders the README and RFC
+text from it.
+
+Run `make` on the submission date. It stamps the generated XML with the
+current UTC date, even without a clean build. To reproduce the checked-in
+outputs instead, run `SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make`.
+
 # SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs
 
-*Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-00`*
+*Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-01`*
 
 ## Abstract
 
@@ -1180,11 +1188,6 @@ the cryptographic library.
 
 ## Normative References
 
-- **[SIP25519]** "SIP25519 draft source and test vectors",
-  <https://github.com/sippy/sip25519>.
-- **[SIPPY]** "Sippy B2BUA", <https://github.com/sippy/b2bua>.
-- **[PY-EDDSA]** Maksym Sobolyev, "py-eddsa, version 1.0.0",
-  <https://github.com/sobomax/py-eddsa/tree/v1.0.0>.
 - **[RFC2104]** H. Krawczyk, M. Bellare, and R. Canetti, "HMAC: Keyed-Hashing for
   Message Authentication", RFC 2104, DOI 10.17487/RFC2104, February 1997,
   <https://www.rfc-editor.org/info/rfc2104>.
@@ -1215,3 +1218,11 @@ the cryptographic library.
 - **[RFC9496]** H. de Valence, J. Grigg, M. Hamburg, I. Lovecruft, G. Tankersley, and F.
   Valsorda, "The ristretto255 and decaf448 Groups", RFC 9496, DOI 10.17487/RFC9496,
   December 2023, <https://www.rfc-editor.org/info/rfc9496>.
+
+## Informative References
+
+- **[SIP25519]** "SIP25519 draft source and test vectors",
+  <https://github.com/sippy/sip25519>.
+- **[SIPPY]** "Sippy B2BUA", <https://github.com/sippy/b2bua>.
+- **[PY-EDDSA]** Maksym Sobolyev, "py-eddsa, version 1.0.0",
+  <https://github.com/sobomax/py-eddsa/tree/v1.0.0>.

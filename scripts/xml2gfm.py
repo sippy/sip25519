@@ -209,18 +209,17 @@ def reference_from_include(elem):
 
 
 def render_references(root):
-    refs = []
-    for reference in root.findall(".//reference"):
-        ref = render_reference(reference)
-        if ref:
-            refs.append(ref)
-    for include in root.findall(f".//{XI}include"):
-        ref = reference_from_include(include)
-        if ref:
-            refs.append(ref)
-    if not refs:
-        return []
-    return ["## Normative References", "\n".join(refs)]
+    blocks = []
+    for group in root.findall("./back/references"):
+        refs = []
+        for child in group:
+            if child.tag == "reference":
+                refs.append(render_reference(child))
+            elif child.tag == f"{XI}include":
+                refs.append(reference_from_include(child))
+        if refs:
+            blocks.extend(["## " + inline(group.find("name")), "\n".join(filter(None, refs))])
+    return blocks
 
 
 def main():
