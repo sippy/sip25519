@@ -1,3 +1,5 @@
 [![Build](https://github.com/sippy/sip25519/actions/workflows/build.yml/badge.svg)](https://github.com/sippy/sip25519/actions/workflows/build.yml)
 
 <!-- Generated content below. Edit README.md.pre for the preamble. -->
+
+[Informative provisioning example for Sippy B2BUA](PROVISIONING.md)

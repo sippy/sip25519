@@ -2,6 +2,8 @@
 
 <!-- Generated content below. Edit README.md.pre for the preamble. -->
 
+[Informative provisioning example for Sippy B2BUA](PROVISIONING.md)
+
 # SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs
 
 *Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-00`*
@@ -129,6 +131,11 @@ server-response    = "server-response" EQUAL b64q
 `ALPHA`, `DIGIT`, and `DQUOTE` are defined by [RFC5234]. `EQUAL` is inherited from the
 SIP grammar in [RFC3261].
 
+All base64url values in this specification use the URL-safe alphabet without padding.
+Unused low bits in the final character **MUST** be zero. A 32-octet public key is 43
+characters; a 64-octet proof is 86. A SHA-256 response in hexadecimal is 64 lowercase
+hex digits.
+
 ### 4.1. server-pubkey
 
 The `server-pubkey` parameter is sent by the UAS in `WWW-Authenticate`, or by a proxy in
@@ -204,7 +211,22 @@ keys, shared secrets, commitments, scalars, and hash outputs, are encoded as the
 octets when they are transcript fields. The final line feed is part of the transcript.
 
 For `qop=auth`, the `body-hash` transcript field is the zero-length value. For
-`qop=auth-int`, it is the raw 32-octet SHA-256 digest of the entity body.
+`qop=auth-int`, it is the raw 32-octet SHA-256 digest of the entity body, including for
+an empty entity body.
+
+In each formula below, the arguments after the transcript label are the literal,
+case-sensitive field names in transmission order. Thus `K`, `Z`, `HA1`, `HA2`,
+`T_srv_chal`, `T_uac`, `R_s`, and `R_c` are field names, not placeholders for names
+chosen by the implementation. A nested transcript is its complete encoded octet string
+including its final LF, not a hash of that string. For example the empty body-hash
+record consists of the ASCII characters `body-hash:0:` followed by a single LF.
+
+Text fields use their unescaped UTF-8 octets without normalization. The method and
+digest-uri values are the request method and the Digest uri value, not a reconstructed
+or normalized SIP URI. Check the latter against the request-target. Encode nc as the
+eight ASCII hex digits as transmitted; compare nonce counts as integers for replay
+checking. Binary inputs are never converted to printable hex or base64 for inclusion in
+a transcript.
 
 ## 6. Common Digest Fields
 
@@ -247,7 +269,7 @@ WWW-Authenticate: Digest
     algorithm=X25519-HKDF-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
     qop="auth,auth-int",
-    server-pubkey="xRbeh9_DZBrONNFs7P8rhZhcLlXSw79RU5frhaOvIZc"
+    server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
 ```
 
 ### 7.2. Authorization Response
@@ -259,16 +281,16 @@ Example with `username` present:
 
 ```text
 Authorization: Digest
-    username="alice",
     realm="sip.example.net",
     algorithm=X25519-HKDF-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
+    uri="sip:bob@sip.example.net",
     qop=auth-int,
     nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="fPEDas5tsJgGPG_QMPVECsTySsC0TFGHRVSNcWSmABQ",
-    response="281847efc4a3739d638de9f729fb6b5565bb2f2a006f1719"
+    cnonce="0a1b2c3d4e5f6789",
+    username="alice",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="325656ece8c18f26b7f59c9bf44152f73e3f90b4bbc5976c6f7caea49a325416"
 ```
 
 Example with `username` absent:
@@ -278,12 +300,12 @@ Authorization: Digest
     realm="sip.example.net",
     algorithm=X25519-HKDF-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
+    uri="sip:bob@sip.example.net",
+    qop=auth,
     nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="zLhVVAHkZJ8oNU-v2DKauUB_TvWBn1dpcBFtQL6kd6s",
-    response="fb2e80bda9f83361e995f1c7662b5cc32ee259f3c4ea9d66"
+    cnonce="0a1b2c3d4e5f6789",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="3c23fecd23acf2db932467162d855463e7c1220bc047a648a2d07b7643f29fb4"
 ```
 
 ### 7.3. Shared Secret Calculation
@@ -345,7 +367,7 @@ WWW-Authenticate: Digest
     algorithm=X25519-HMAC-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
     qop="auth,auth-int",
-    server-pubkey="bzeK9qEcpcMStQYlqQbVs5NfjMMu76AlsKV587PvlT8"
+    server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
 ```
 
 ### 8.2. Authorization Response
@@ -357,16 +379,16 @@ Example with `username` present:
 
 ```text
 Authorization: Digest
-    username="alice",
     realm="sip.example.net",
     algorithm=X25519-HMAC-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
+    uri="sip:bob@sip.example.net",
     qop=auth-int,
     nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="hDX3Ky19NCnnzATsdgvdu5BvPqwGdOOP1koEUWU6gZ4",
-    response="3401ac99fa30dacdeeb245749639dcd46c504611df2398dd"
+    cnonce="0a1b2c3d4e5f6789",
+    username="alice",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="d649d456bda37bd4ae174e7c159fcba01cef6ab0c5815c9a1145b066f9ab412a"
 ```
 
 Example with `username` absent:
@@ -376,12 +398,12 @@ Authorization: Digest
     realm="sip.example.net",
     algorithm=X25519-HMAC-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
+    uri="sip:bob@sip.example.net",
+    qop=auth,
     nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="dywz9UEYmTmzGXuNrfSZGw1maX0vGJ3i4kMPaHmRyzo",
-    response="14ec53f746359ba4d64ff8cf8d5667cbe64b14c9b50c4dd4"
+    cnonce="0a1b2c3d4e5f6789",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="11b04499c4b2be6d464fa4e455860b289991a0bff53d3207e1be7f90f9b3154d"
 ```
 
 ### 8.3. Shared Secret Calculation
@@ -426,16 +448,37 @@ A UAC **MAY** request an authenticated server challenge by including `client-cha
 in an initial request.
 
 ```text
-INVITE sip:bob@example.net SIP/2.0
-Authorization: Digest
-    algorithm=R25519-SCHNORR-SHA256,
-    client-challenge="0Xc7ag8QRtRWlamLDDozsA"
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Authorization: Digest algorithm=R25519-SCHNORR-SHA256,
+ client-challenge="AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
 ```
 
 This header does not authenticate the UAC. It only supplies freshness for an
 authenticated server challenge. A UAC that sends `client-challenge` **MUST** remember
 the value locally until it receives and verifies the corresponding `WWW-Authenticate` or
-`Proxy-Authenticate` challenge, or until the transaction is abandoned.
+`Proxy-Authenticate` challenge, or until the transaction is abandoned. Keep origin (401)
+and proxy (407) challenges separate. An unsolicited or invalid proof is rejected even
+when a proof is optional. When policy requires a proof, do not fall back to a proofless
+challenge or password Digest. Check the expected peer pin and any server proof before
+using the client private key; no additional required-proof parameter is sent on the
+wire.
 
 ### 9.2. Challenge
 
@@ -444,13 +487,19 @@ The UAS sends a Digest challenge with `algorithm=R25519-SCHNORR-SHA256` and
 include `server-response`.
 
 ```text
-WWW-Authenticate: Digest
-    realm="sip.example.net",
-    algorithm=R25519-SCHNORR-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    qop="auth,auth-int",
-    server-pubkey="xBiXzi82PKyiSqcRBXJauiNECbQDQZfzt-RRwzsKAXs",
-    server-response="neTvyoW2SLh32ob-UTteu_ragDBe2Ub3wqhm969gjlw"
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="XFWRz1KXFZAyD36fbaM8_5-j_qetB5CW9NNuppFIfzY",
+ server-response="RPU1IJJuyB-9Wjh4Rb6334WpaiTs4Yc4vc-mp4IqF21txYIewsJEFO4EElmhsWlI1bAOoJaxGOM67luSytizAA"
+Content-Length: 0
 ```
 
 ### 9.3. Authenticated Server Challenge Proof
@@ -474,8 +523,20 @@ s_s = r_s + c_s * x_s mod L
 server-response = base64url(R_s || s_s)
 ```
 
-`r_s` is a fresh random scalar and `L` is the ristretto255 group order. The UAC verifies
-by recomputing the transcript and checking `s_s * G == R_s + c_s * A_s`.
+`r_s` is a fresh random scalar and `L` is the ristretto255 group order. For both Schnorr
+proofs, interpret the 32 digest octets as an unsigned little-endian integer before
+reducing modulo L. Encode s as exactly 32 little-endian octets. On verification reject s
+greater than or equal to L rather than reducing it. Public keys and commitments must be
+canonical ristretto255 encodings of non-identity points; choose a fresh nonzero signing
+scalar.
+
+The qop-list transcript field is the unquoted ASCII offer in its advertised order, not
+the single qop selected for Authorization. In a signed challenge, emit one or both of
+the tokens auth and auth-int separated by a single comma, without duplicates or
+whitespace. Reject an invalid signed list; do not sort or normalize it.
+
+The UAC verifies by recomputing the transcript and checking `s_s * G == R_s + c_s *
+A_s`.
 
 The UAC **MUST** reject the challenge if `server-response` is required by local policy
 and is absent, malformed, invalid, not bound to the locally remembered
@@ -514,9 +575,9 @@ request and Digest parameters, and accepts only if `s_c * G == R_c + c_c * A_c`.
 **MUST** reject malformed ristretto255 encodings, non-canonical scalars, invalid proof
 lengths, and proofs that are not valid for the exact received transcript.
 
-A proof generated for one method, URI, nonce, cnonce, nonce-count, qop value, body,
-realm, server public key, client public key, or username value **MUST NOT** be accepted
-for another.
+A proof generated for one method, URI, nonce, cnonce, nonce-count, qop value, realm,
+server public key, client public key, or username value **MUST NOT** be accepted for
+another. The proof also binds the body for auth-int; auth does not bind the body.
 
 ## 10. Verification Rules
 
@@ -527,7 +588,7 @@ A receiver **MUST** reject authentication if any of the following are true:
 - `realm` is absent from the challenge or authorization response;
 - a public key is malformed for the selected algorithm;
 - the peer public key is not trusted for the claimed identity or realm;
-- `nonce` is expired, unknown, malformed, or already consumed;
+- `nonce` is expired, unknown, malformed, or already invalidated;
 - `nc` does not increase monotonically for the nonce and client identity pair;
 - `cnonce` is absent when `qop` is present;
 - `qop` is unsupported;
@@ -552,11 +613,18 @@ defined by this document or locally configured for this mechanism.
 
 ## 11. Replay Protection
 
-The UAS **MUST** generate nonces with sufficient entropy and unpredictability. The UAS
-**MUST** reject replayed tuples of `client-pubkey`, `nonce`, `nc`, and `cnonce`. If
-`username` is present, the UAS **MAY** also include `username` in the replay cache key.
-The UAS **SHOULD** expire nonces after a short interval and **SHOULD** bind nonces to
-the challenged realm, selected algorithm, and `server-pubkey`.
+The UAS **MUST** generate nonces with sufficient entropy and unpredictability. For a new
+authentication, track the highest accepted nc for the client public key within the nonce
+context (realm, algorithm and server key). Changing cnonce or username does not start a
+new counter. Advance it only after successful verification. An exact retransmission in
+the same SIP transaction may receive the prior result without a second application
+action; a changed request or credential **MUST NOT** inherit that result. This rule does
+not require a specific cache or nonce representation.
+
+The UAS **MUST** reject replayed tuples of `client-pubkey`, `nonce`, `nc`, and `cnonce`.
+If `username` is present, the UAS **MAY** also include `username` in the replay cache
+key. The UAS **SHOULD** expire nonces after a short interval and **SHOULD** bind nonces
+to the challenged realm, selected algorithm, and `server-pubkey`.
 
 The UAC **SHOULD** generate a fresh `client-challenge` for each initial authenticated
 challenge request. The UAC **MUST NOT** accept a `server-response` generated for a
@@ -571,153 +639,443 @@ or cannot generate the required ristretto255 Schnorr proof.
 
 If intermediaries are expected to modify the SDP body, `qop=auth-int` can fail unless
 the modification happens before the UAC computes the authorization response or unless
-the deployment explicitly permits such behavior.
+the deployment performs separate authentication on each leg: a B2BUA verifies the
+received body and computes a new proof or MAC over the outgoing body. Local policy
+cannot make the original proof verify over changed bytes. Hash exactly the framed entity
+octets, before decoding text, parsing SDP, translating line endings, or serializing a
+parsed message.
 
 ## 13. Examples
 
-### 13.1. Initial Request Asking for Authenticated Server Challenge
+The examples below are complete SIP transactions computed from the fixed test keys and
+the deterministic commitment scalars in vectors/. Each follows the RFC 3261
+authenticated-retry flow (sections 22.2 and 8.1.3.5): the UAC sends an initial INVITE,
+receives a 401, sends an ACK for that 401 on the original branch with the original
+numeric CSeq and the 401 To tag, then retransmits the INVITE with the Authorization on a
+fresh branch with the CSeq incremented by one; the 200 OK (with the SDP answer and a
+Contact) and the dialog ACK (new branch, the 200 To tag, targeting the 200 Contact)
+complete the dialog. Every Content-Length is the exact octet count of the entity body
+that follows. A separate, clearly labelled subsection shows the alternative no-username
+Authorization; it is an alternative form, not a message in the transaction.
+
+### 13.1. X25519-HKDF-SHA256 Transaction
+
+Initial INVITE with an SDP offer and no credentials.
 
 ```text
-INVITE sip:bob@example.net SIP/2.0
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
 Call-ID: a84b4c76e66710@example.org
 CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Challenge (401 Unauthorized).
+
+```text
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+Content-Length: 0
+```
+
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
+
+```text
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 ACK
+Content-Length: 0
+```
+
+Authenticated INVITE: fresh branch, CSeq+1, no prior To tag.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="325656ece8c18f26b7f59c9bf44152f73e3f90b4bbc5976c6f7caea49a325416"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Success (200 OK): the SDP answer and a Contact.
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, request-target is the 200 Contact.
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Content-Length: 0
+```
+
+### 13.2. X25519-HKDF-SHA256 Transaction (alternative: no username)
+
+Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
+Authorization value for an authenticated INVITE in a fresh transaction; it is not a
+message in the transaction above.
+
+```text
+Authorization: Digest
+    realm="sip.example.net",
+    algorithm=X25519-HKDF-SHA256,
+    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+    uri="sip:bob@sip.example.net",
+    qop=auth,
+    nc=00000001,
+    cnonce="0a1b2c3d4e5f6789",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="3c23fecd23acf2db932467162d855463e7c1220bc047a648a2d07b7643f29fb4"
+```
+
+### 13.3. X25519-HMAC-SHA256 Transaction
+
+Initial INVITE with an SDP offer and no credentials.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Challenge (401 Unauthorized).
+
+```text
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+Content-Length: 0
+```
+
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
+
+```text
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 ACK
+Content-Length: 0
+```
+
+Authenticated INVITE: fresh branch, CSeq+1, no prior To tag.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="d649d456bda37bd4ae174e7c159fcba01cef6ab0c5815c9a1145b066f9ab412a"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Success (200 OK): the SDP answer and a Contact.
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, request-target is the 200 Contact.
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Content-Length: 0
+```
+
+### 13.4. X25519-HMAC-SHA256 Transaction (alternative: no username)
+
+Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
+Authorization value for an authenticated INVITE in a fresh transaction; it is not a
+message in the transaction above.
+
+```text
+Authorization: Digest
+    realm="sip.example.net",
+    algorithm=X25519-HMAC-SHA256,
+    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+    uri="sip:bob@sip.example.net",
+    qop=auth,
+    nc=00000001,
+    cnonce="0a1b2c3d4e5f6789",
+    client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+    response="11b04499c4b2be6d464fa4e455860b289991a0bff53d3207e1be7f90f9b3154d"
+```
+
+### 13.5. R25519-SCHNORR-SHA256 Transaction
+
+Initial INVITE carrying the pre-challenge client-challenge (SDP offer).
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
 Authorization: Digest algorithm=R25519-SCHNORR-SHA256,
-    client-challenge="QG7xYpk5XlVz9hHMKx3uRg"
-Content-Length: 0
+ client-challenge="AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
 ```
 
-### 13.2. Authenticated R25519-SCHNORR-SHA256 Challenge
+Challenge (401 Unauthorized).
 
 ```text
 SIP/2.0 401 Unauthorized
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>;tag=a6c85cf
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
 Call-ID: a84b4c76e66710@example.org
 CSeq: 314159 INVITE
 WWW-Authenticate: Digest realm="sip.example.net",
-    algorithm=R25519-SCHNORR-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    qop="auth,auth-int",
-    server-pubkey="V8nM6R1l7Pp4sLdbZSyGx6Fv5F1LxPvV9gzLg4YhV2I",
-    server-response="Jvx3L4ZPTVq43cacYBONePT4nInA-F8FPqL1mv7ORC0"
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="XFWRz1KXFZAyD36fbaM8_5-j_qetB5CW9NNuppFIfzY",
+ server-response="RPU1IJJuyB-9Wjh4Rb6334WpaiTs4Yc4vc-mp4IqF21txYIewsJEFO4EElmhsWlI1bAOoJaxGOM67luSytizAA"
 Content-Length: 0
 ```
 
-### 13.3. R25519-SCHNORR-SHA256 Authorization with Username
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
 
 ```text
-INVITE sip:bob@example.net SIP/2.0
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
 Call-ID: a84b4c76e66710@example.org
-CSeq: 314160 INVITE
-Contact: <sip:alice@client.example.org>
-Authorization: Digest username="alice",
-    realm="sip.example.net",
-    algorithm=R25519-SCHNORR-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
-    nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="LKz2bq0TLeHqkCJ2m6v9MGWQp9WnZtDZ9pYyHk4IoX0",
-    response="mU7Wgqm2wHIAk993xXo6OXKMQBNtgl-mFJQ_-Rgo8oI"
-Content-Type: application/sdp
-Content-Length: ...
+CSeq: 314159 ACK
+Content-Length: 0
 ```
 
-### 13.4. R25519-SCHNORR-SHA256 Authorization without Username
+Authenticated INVITE: fresh branch, CSeq+1, no prior To tag.
 
 ```text
-INVITE sip:bob@example.net SIP/2.0
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
 Call-ID: a84b4c76e66710@example.org
 CSeq: 314160 INVITE
-Contact: <sip:alice@client.example.org>
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Authorization: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="rE3pcgyWQnlrOJeziWeDffoAfdadGa2UsBjLkqfU5T4",
+ response="TPG53tqT65_VFfzJkmKu0TaLSPJKJ6_SmE2o_nuyNB-GjDxsRSBlpUATJe9F7gzUiDODONmR338KdQ9ObiQ4BQ"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Success (200 OK): the SDP answer and a Contact.
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, request-target is the 200 Contact.
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Content-Length: 0
+```
+
+### 13.6. R25519-SCHNORR-SHA256 Transaction (alternative: no username)
+
+Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
+Authorization value for an authenticated INVITE in a fresh transaction; it is not a
+message in the transaction above.
+
+```text
 Authorization: Digest
     realm="sip.example.net",
     algorithm=R25519-SCHNORR-SHA256,
     nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
+    uri="sip:bob@sip.example.net",
+    qop=auth,
     nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="a0t5YmU8Ppgp0zLGgwsVXnxViPImkjyyzWTDj5wfmxE",
-    response="bde_KoYDFV3SYJa55WppUdlgLjhgM3vqT5U7qa6YR_o"
-Content-Type: application/sdp
-Content-Length: ...
-```
-
-### 13.5. X25519-HKDF-SHA256 Challenge
-
-```text
-SIP/2.0 401 Unauthorized
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>;tag=a6c85cf
-Call-ID: a84b4c76e66710@example.org
-CSeq: 314159 INVITE
-WWW-Authenticate: Digest realm="sip.example.net",
-    algorithm=X25519-HKDF-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    qop="auth,auth-int",
-    server-pubkey="V8nM6R1l7Pp4sLdbZSyGx6Fv5F1LxPvV9gzLg4YhV2I"
-Content-Length: 0
-```
-
-### 13.6. X25519-HKDF-SHA256 Authorization with Username
-
-```text
-INVITE sip:bob@example.net SIP/2.0
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>
-Call-ID: a84b4c76e66710@example.org
-CSeq: 314160 INVITE
-Contact: <sip:alice@client.example.org>
-Authorization: Digest username="alice",
-    realm="sip.example.net",
-    algorithm=X25519-HKDF-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
-    nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="LKz2bq0TLeHqkCJ2m6v9MGWQp9WnZtDZ9pYyHk4IoX0",
-    response="92eab8507440bf720bfffdffcdab35c785ddee69d419db58"
-Content-Type: application/sdp
-Content-Length: ...
-```
-
-### 13.7. X25519-HKDF-SHA256 Authorization without Username
-
-```text
-INVITE sip:bob@example.net SIP/2.0
-Via: SIP/2.0/TLS client.example.org;branch=z9hG4bK776asdhds
-From: <sip:alice@example.org>;tag=1928301774
-To: <sip:bob@example.net>
-Call-ID: a84b4c76e66710@example.org
-CSeq: 314160 INVITE
-Contact: <sip:alice@client.example.org>
-Authorization: Digest
-    realm="sip.example.net",
-    algorithm=X25519-HKDF-SHA256,
-    nonce="NQ7x0vR3VnP0aK9fW6tDHA",
-    uri="sip:bob@example.net",
-    qop=auth-int,
-    nc=00000001,
-    cnonce="q1w2e3r4t5y6",
-    client-pubkey="q6wi4GXRx1poYAVvqcp7nmC4FU0MDxnvooatixWp1mY",
-    response="d857749505ba1cc5262d945bfd793d7988f6a0d675eab113"
-Content-Type: application/sdp
-Content-Length: ...
+    cnonce="0a1b2c3d4e5f6789",
+    client-pubkey="rE3pcgyWQnlrOJeziWeDffoAfdadGa2UsBjLkqfU5T4",
+    response="qlLgAN8uFvVfsQMvwzvEJ0La1r1aj8C-AWdDbFlIUB9A5xgVHBHVSjRtkfqwq60J0VnV1kg0d2QEhM5SJhPIAA"
 ```
 
 ## 14. IANA Considerations
@@ -734,6 +1092,14 @@ The following Digest authentication parameters are also defined by this document
 
 ## 15. Implementation Notes
 
+The SIP25519 project repository [SIP25519] contains the draft source, machine-readable
+test vectors, and scripts for reproducing the examples.
+
+A development implementation in the Sippy B2BUA [SIPPY] handles the SIP Digest exchanges
+and uses py-eddsa v1.0.0 [PY-EDDSA] for X25519 and ristretto255 Schnorr operations. The
+test vectors have been checked against this implementation. This establishes consistency
+with the vectors, not interoperability between independent SIP implementations.
+
 Implementations **SHOULD** use well-reviewed cryptographic libraries for X25519,
 HKDF-SHA256, HMAC-SHA256, SHA-256, and ristretto255. Implementations **SHOULD** avoid
 accepting algorithm aliases.
@@ -746,6 +1112,20 @@ shared secrets, raw proof scalars, derived keys, or complete authentication tran
 
 Implementations **SHOULD** treat `server-pubkey` and `client-pubkey` as identity-bearing
 material and apply local authorization policy before accepting a request.
+
+Provision client and server keys independently. Deliver public keys over an
+authenticated provisioning channel. A trust record associates a client public key with
+its authorized identity in a realm; a pin associates a server public key with the
+expected authentication domain. Do not choose that domain solely on the basis of an
+untrusted challenge. Generate separate private keys for X25519 and ristretto255. Never
+use private keys or signing nonces from published test vectors.
+
+For rotation, provision the new public key alongside the old key at the verifying peers
+before switching the signer or key-agreement peer to its new private key. Remove the old
+trust entry or pin once migration is complete. Revocation must take effect on cached
+authentication decisions as well as new requests. Nonce formats, expiry times, cache
+data structures, and private-key storage formats are local choices; none is transmitted
+as a provisioning format by this protocol.
 
 Implementations need to account for generic Digest parsers that assume `username` is
 always present. Implementations of this specification **MUST** support the absence of
@@ -763,8 +1143,10 @@ public key and proving possession of the corresponding private key through the D
 For `X25519-HKDF-SHA256` and `X25519-HMAC-SHA256`, the UAC trusts the UAS X25519 public
 key and the UAS trusts the UAC X25519 public key. For `R25519-SCHNORR-SHA256`, the UAS
 trusts the UAC ristretto255 public key, and the UAC trusts the UAS ristretto255 public
-key before answering the challenge. The `server-response` parameter provides
-authenticated server challenges when required by local policy.
+key before answering the challenge. Matching a pinned static key does not prove that the
+sender of this particular challenge holds its private key. Neither X25519 algorithm
+includes a fresh server possession proof in the challenge. The `server-response`
+parameter provides authenticated server challenges when required by local policy.
 
 The ristretto255 Schnorr algorithm authenticates the UAC by proving knowledge of the
 private scalar corresponding to `client-pubkey`, bound to the SIP Digest transcript. The
@@ -798,6 +1180,11 @@ the cryptographic library.
 
 ## Normative References
 
+- **[SIP25519]** "SIP25519 draft source and test vectors",
+  <https://github.com/sippy/sip25519>.
+- **[SIPPY]** "Sippy B2BUA", <https://github.com/sippy/b2bua>.
+- **[PY-EDDSA]** Maksym Sobolyev, "py-eddsa, version 1.0.0",
+  <https://github.com/sobomax/py-eddsa/tree/v1.0.0>.
 - **[RFC2104]** H. Krawczyk, M. Bellare, and R. Canetti, "HMAC: Keyed-Hashing for
   Message Authentication", RFC 2104, DOI 10.17487/RFC2104, February 1997,
   <https://www.rfc-editor.org/info/rfc2104>.
