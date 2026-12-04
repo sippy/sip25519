@@ -1160,7 +1160,7 @@ _PRIMARY_SEQ = [
 
 _EXAMPLES_INTRO = (
     'The examples below are complete SIP transactions computed from the fixed '
-    'test keys and the deterministic commitment scalars in vectors/.  Each '
+    'test keys and the deterministic commitment scalars in the vectors directory.  Each '
     'follows the RFC 3261 authenticated-retry flow (sections 22.2 and '
     '8.1.3.5): the UAC sends an initial INVITE, receives a 401, sends an ACK '
     'for that 401 on the original branch with the original numeric CSeq and the '

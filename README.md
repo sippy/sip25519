@@ -14,7 +14,7 @@ outputs instead, run `SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make`.
 
 # SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs
 
-*Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-01`*
+*Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-02`*
 
 ## Abstract
 
@@ -656,7 +656,7 @@ parsed message.
 ## 13. Examples
 
 The examples below are complete SIP transactions computed from the fixed test keys and
-the deterministic commitment scalars in vectors/. Each follows the RFC 3261
+the deterministic commitment scalars in the vectors directory. Each follows the RFC 3261
 authenticated-retry flow (sections 22.2 and 8.1.3.5): the UAC sends an initial INVITE,
 receives a 401, sends an ACK for that 401 on the original branch with the original
 numeric CSeq and the 401 To tag, then retransmits the INVITE with the Authorization on a

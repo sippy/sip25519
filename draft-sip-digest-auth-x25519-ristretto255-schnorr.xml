@@ -752,17 +752,17 @@ response = base64url(R_c || s_c)
     <section anchor="examples" numbered="true" toc="default">
   <name>Examples</name>
   <t>The examples below are complete SIP transactions computed from the fixed
-  test keys and the deterministic commitment scalars in vectors/.  Each follows
-  the RFC 3261 authenticated-retry flow (sections 22.2 and 8.1.3.5): the UAC
-  sends an initial INVITE, receives a 401, sends an ACK for that 401 on the
-  original branch with the original numeric CSeq and the 401 To tag, then
-  retransmits the INVITE with the Authorization on a fresh branch with the CSeq
-  incremented by one; the 200 OK (with the SDP answer and a Contact) and the
-  dialog ACK (new branch, the 200 To tag, targeting the 200 Contact) complete
-  the dialog.  Every Content-Length is the exact octet count of the entity body
-  that follows.  A separate, clearly labelled subsection shows the alternative
-  no-username Authorization; it is an alternative form, not a message in the
-  transaction.</t>
+  test keys and the deterministic commitment scalars in the vectors directory.
+  Each follows the RFC 3261 authenticated-retry flow (sections 22.2 and
+  8.1.3.5): the UAC sends an initial INVITE, receives a 401, sends an ACK for
+  that 401 on the original branch with the original numeric CSeq and the 401 To
+  tag, then retransmits the INVITE with the Authorization on a fresh branch with
+  the CSeq incremented by one; the 200 OK (with the SDP answer and a Contact)
+  and the dialog ACK (new branch, the 200 To tag, targeting the 200 Contact)
+  complete the dialog.  Every Content-Length is the exact octet count of the
+  entity body that follows.  A separate, clearly labelled subsection shows the
+  alternative no-username Authorization; it is an alternative form, not a
+  message in the transaction.</t>
   <section anchor="example-x25519-hkdf" numbered="true" toc="default">
     <name>X25519-HKDF-SHA256 Transaction</name>
     <t>Initial INVITE with an SDP offer and no credentials.</t>
