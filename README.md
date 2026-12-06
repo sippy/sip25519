@@ -12,6 +12,25 @@ Run `make` on the submission date. It stamps the generated XML with the
 current UTC date, even without a clean build. To reproduce the checked-in
 outputs instead, run `SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make`.
 
+## Revision -02 TODO: post-quantum SIP authentication
+
+Design questions only; the published draft does not specify an ML-DSA mode.
+
+- [ ] Define an ML-DSA-44 key identifier for `Authorization`. Evaluate unpadded
+  base64url of SHA-256 over the entire raw public key (43 characters), or its
+  first 16 digest bytes (22 characters). Do not use a raw public-key prefix.
+  Use the identifier to select a trusted key for the identity and algorithm,
+  not as proof of identity.
+- [ ] Specify a binary body part for the 2,420-byte signature: use it alone
+  when there is no application payload, or alongside SDP in `multipart/mixed`.
+  Omit the 1,312-byte public key when provisioned; if carried in-band, specify
+  how the verifier authenticates its binding to the caller.
+- [ ] Define the signed transcript and test vectors: bind the algorithm, key
+  identifier, challenge, request context, and exact application payload bytes
+  without including the signature itself.
+- [ ] Measure complete REGISTER and INVITE sizes and document transport choices
+  that avoid relying on UDP fragmentation.
+
 # SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs
 
 *Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-02`*
