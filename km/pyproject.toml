@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sip25519-km"
+# Package version is independent of the draft's two-digit VERSION file
+# (draft revisions are 00/01/02...; the package follows semver).
+version = "0.1.0"
+description = "Offline SIP25519 key management (typed/legacy keyfiles, trust, peer pins, target key-ID search) for draft-sip-digest-auth-x25519-ristretto255-schnorr"
+readme = "README.md"
+requires-python = ">=3.10"
+# PEP 639 SPDX expression (matches LICENSE: BSD 2-Clause)
+license = "BSD-2-Clause"
+authors = [
+    { name = "Sippy Software, Inc.", email = "sobomax@sippysoft.com" },
+]
+keywords = ["sip", "rfc8760", "x25519", "ristretto255", "key-management"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX",
+    "Programming Language :: Python",
+    "Topic :: Security :: Cryptography",
+]
+# Verified-correct py-eddsa distribution and version (PyPI): the
+# Ristretto255 Schnorr + X25519 primitives.  0.8.0 on PyPI is NOT
+# compatible; 1.0.0 is pinned exactly.
+dependencies = [
+    "eddsa==1.0.0",
+]
+
+[project.scripts]
+sip25519-key = "sip25519_km.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sippy/sip25519"
+
+[tool.setuptools]
+packages = ["sip25519_km"]

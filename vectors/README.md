@@ -17,8 +17,10 @@ dependencies, reproducible in CI).  Run:
 - **Commitment (Schnorr nonce) scalars**: fixed, distinct per signing
   transcript: `r=7` (server proof) and `r=11, 13, 17` (the three UAC proofs
   pinned by the B2BUA reference test) plus `r=19, 23` for the clean-SDP
-  coverage vectors.  These are *test fixtures only*; production uses 64
-  random bytes reduced mod L.
+  coverage vectors and `r=29` (offerless-INVITE proof), `r=37` (server
+  Offer-Proof) and `r=31` (client Answer-Proof) for the proposed late-offer
+  extension.  These are *test fixtures only*; production uses 64 random
+  bytes reduced mod L.
 
 ## Files
 
@@ -29,9 +31,25 @@ dependencies, reproducible in CI).  Run:
 - `r25519-schnorr-sha256.json` -- the server proof and the UAC proofs, each
   with `T`, `R`, `c`, `s`, `R||s`, the transcripts, and (where the vector is a
   B2BUA reference pin) the pinned hex.
-- `sip-messages.json` -- the complete section-13 SIP transactions
+- `sip-messages.json` -- the complete section-14 SIP transactions
   (INVITE, 401, re-INVITE with a new branch, 200 OK, ACK) with real
   Max-Forwards and exact Content-Length values.
+- `late-offer.json` -- vectors for the PROPOSED late-offer extension
+  (draft section 13): the offerless-INVITE authentication (qop=auth-int over
+  the empty body), the server `Offer-Proof` (`SIP25519-LateOffer-ServerProof-v1`
+  transcript) and the client `Answer-Proof`
+  (`SIP25519-LateOffer-ClientProof-v1` transcript, committing to the verified
+  server proof, the exact offer, and the exact answer), with all
+  intermediates, and the rejection (negative) vectors: tampered offer,
+  bad/missing/reflected server proofs, tampered answer, reflected proofs,
+  and the downgrade flow.  Test vectors only; no implementation,
+  registration, or cryptographic review is claimed.
+- `late-offer-sip-messages.json` -- the complete section-13 worked-flow SIP
+  transactions per algorithm (offerless INVITE, 401, ACK, authenticated
+  offerless re-INVITE, 200 OK with the SDP late offer + Offer-Proof, dialog
+  ACK with the SDP answer + Answer-Proof) plus the downgrade flow (2xx
+  without the option tag, plain RFC 3261 13.2.2.4 dialog ACK with the SDP
+  answer).
 
 ## Independent verification
 

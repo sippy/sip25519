@@ -26,6 +26,13 @@ Abstract
    parameters that carry public keys and, optionally, an authenticated
    server challenge proof.
 
+   The document also proposes an opt-in extension, clearly separated
+   from the baseline: an authenticated offerless INVITE with qop=auth-
+   int, a 2xx carrying the SDP offer and a server Offer-Proof, and a
+   dialog ACK carrying the SDP answer and a client Answer-Proof in
+   separate continuation fields, with no new challenge, no copied
+   Authorization, and no round trip.
+
 Status of This Memo
 
    This Internet-Draft is submitted in full conformance with the
@@ -43,13 +50,6 @@ Status of This Memo
 
    This Internet-Draft will expire on 7 June 2027.
 
-Copyright Notice
-
-   Copyright (c) 2026 IETF Trust and the persons identified as the
-   document authors.  All rights reserved.
-
-
-
 
 
 
@@ -57,6 +57,11 @@ Sobolyev                   Expires 7 June 2027                  [Page 1]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
+
+Copyright Notice
+
+   Copyright (c) 2026 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
 
    This document is subject to BCP 78 and the IETF Trust's Legal
    Provisions Relating to IETF Documents (https://trustee.ietf.org/
@@ -72,40 +77,35 @@ Table of Contents
    1.  Introduction  . . . . . . . . . . . . . . . . . . . . . . . .   3
    2.  Motivation  . . . . . . . . . . . . . . . . . . . . . . . . .   4
    3.  Conventions and Terminology . . . . . . . . . . . . . . . . .   5
-   4.  Digest Parameters and Syntax  . . . . . . . . . . . . . . . .   5
+   4.  Digest Parameters and Syntax  . . . . . . . . . . . . . . . .   6
      4.1.  server-pubkey . . . . . . . . . . . . . . . . . . . . . .   6
-     4.2.  client-pubkey . . . . . . . . . . . . . . . . . . . . . .   6
-     4.3.  client-challenge  . . . . . . . . . . . . . . . . . . . .   6
+     4.2.  client-pubkey . . . . . . . . . . . . . . . . . . . . . .   7
+     4.3.  client-challenge  . . . . . . . . . . . . . . . . . . . .   7
      4.4.  server-response . . . . . . . . . . . . . . . . . . . . .   7
-   5.  Transcript Encoding . . . . . . . . . . . . . . . . . . . . .   7
-   6.  Common Digest Fields  . . . . . . . . . . . . . . . . . . . .   8
+   5.  Transcript Encoding . . . . . . . . . . . . . . . . . . . . .   8
+   6.  Common Digest Fields  . . . . . . . . . . . . . . . . . . . .   9
    7.  Algorithm: X25519-HKDF-SHA256 . . . . . . . . . . . . . . . .   9
      7.1.  Challenge . . . . . . . . . . . . . . . . . . . . . . . .   9
-     7.2.  Authorization Response  . . . . . . . . . . . . . . . . .   9
+     7.2.  Authorization Response  . . . . . . . . . . . . . . . . .  10
      7.3.  Shared Secret Calculation . . . . . . . . . . . . . . . .  10
-     7.4.  Response Calculation  . . . . . . . . . . . . . . . . . .  10
+     7.4.  Response Calculation  . . . . . . . . . . . . . . . . . .  11
    8.  Algorithm: X25519-HMAC-SHA256 . . . . . . . . . . . . . . . .  11
      8.1.  Challenge . . . . . . . . . . . . . . . . . . . . . . . .  11
-     8.2.  Authorization Response  . . . . . . . . . . . . . . . . .  11
+     8.2.  Authorization Response  . . . . . . . . . . . . . . . . .  12
      8.3.  Shared Secret Calculation . . . . . . . . . . . . . . . .  12
-     8.4.  HMAC Transcript . . . . . . . . . . . . . . . . . . . . .  12
-   9.  Algorithm: R25519-SCHNORR-SHA256  . . . . . . . . . . . . . .  12
+     8.4.  HMAC Transcript . . . . . . . . . . . . . . . . . . . . .  13
+   9.  Algorithm: R25519-SCHNORR-SHA256  . . . . . . . . . . . . . .  13
      9.1.  Optional Authenticated Server Challenge Request . . . . .  13
-     9.2.  Challenge . . . . . . . . . . . . . . . . . . . . . . . .  13
-     9.3.  Authenticated Server Challenge Proof  . . . . . . . . . .  14
-     9.4.  Authorization Proof . . . . . . . . . . . . . . . . . . .  15
-   10. Verification Rules  . . . . . . . . . . . . . . . . . . . . .  16
-   11. Replay Protection . . . . . . . . . . . . . . . . . . . . . .  17
-   12. Body Integrity  . . . . . . . . . . . . . . . . . . . . . . .  17
-   13. Examples  . . . . . . . . . . . . . . . . . . . . . . . . . .  17
-     13.1.  X25519-HKDF-SHA256 Transaction . . . . . . . . . . . . .  18
-     13.2.  X25519-HKDF-SHA256 Transaction (alternative: no
-            username)  . . . . . . . . . . . . . . . . . . . . . . .  20
-     13.3.  X25519-HMAC-SHA256 Transaction . . . . . . . . . . . . .  21
-     13.4.  X25519-HMAC-SHA256 Transaction (alternative: no
-            username)  . . . . . . . . . . . . . . . . . . . . . . .  23
-     13.5.  R25519-SCHNORR-SHA256 Transaction  . . . . . . . . . . .  24
-
+     9.2.  Challenge . . . . . . . . . . . . . . . . . . . . . . . .  14
+     9.3.  Authenticated Server Challenge Proof  . . . . . . . . . .  15
+     9.4.  Authorization Proof . . . . . . . . . . . . . . . . . . .  16
+   10. Verification Rules  . . . . . . . . . . . . . . . . . . . . .  17
+   11. Replay Protection . . . . . . . . . . . . . . . . . . . . . .  18
+   12. Body Integrity  . . . . . . . . . . . . . . . . . . . . . . .  18
+   13. Proposed Extension: Authenticated Offerless INVITE (Late
+           Offer)  . . . . . . . . . . . . . . . . . . . . . . . . .  18
+     13.1.  Status and Baseline Distinction  . . . . . . . . . . . .  19
+     13.2.  Opt-in Negotiation, Downgrade, and Required Policy . . .  19
 
 
 
@@ -114,14 +114,34 @@ Sobolyev                   Expires 7 June 2027                  [Page 2]
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
-     13.6.  R25519-SCHNORR-SHA256 Transaction (alternative: no
-            username)  . . . . . . . . . . . . . . . . . . . . . . .  26
-   14. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  27
-   15. Implementation Notes  . . . . . . . . . . . . . . . . . . . .  27
-   16. Security Considerations . . . . . . . . . . . . . . . . . . .  28
-   17. Normative References  . . . . . . . . . . . . . . . . . . . .  29
-   18. Informative References  . . . . . . . . . . . . . . . . . . .  30
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  31
+     13.3.  Continuation Proof Fields  . . . . . . . . . . . . . . .  20
+     13.4.  On-Wire Signaling  . . . . . . . . . . . . . . . . . . .  20
+     13.5.  Canonical Transcripts  . . . . . . . . . . . . . . . . .  21
+     13.6.  Key and Proof Derivation . . . . . . . . . . . . . . . .  22
+     13.7.  Verification and Failure Behavior  . . . . . . . . . . .  23
+     13.8.  Forks, Retransmission, Expiry, and Scope . . . . . . . .  24
+     13.9.  Worked Flow  . . . . . . . . . . . . . . . . . . . . . .  25
+       13.9.1.  X25519-HKDF-SHA256 Worked Flow . . . . . . . . . . .  26
+       13.9.2.  X25519-HMAC-SHA256 Worked Flow . . . . . . . . . . .  28
+       13.9.3.  R25519-SCHNORR-SHA256 Worked Flow  . . . . . . . . .  30
+       13.9.4.  Downgrade (UAS Did Not Accept the Extension) . . . .  33
+     13.10. Rejection Vectors  . . . . . . . . . . . . . . . . . . .  34
+   14. Examples  . . . . . . . . . . . . . . . . . . . . . . . . . .  35
+     14.1.  X25519-HKDF-SHA256 Transaction . . . . . . . . . . . . .  36
+     14.2.  X25519-HKDF-SHA256 Transaction (alternative: no
+            username)  . . . . . . . . . . . . . . . . . . . . . . .  38
+     14.3.  X25519-HMAC-SHA256 Transaction . . . . . . . . . . . . .  39
+     14.4.  X25519-HMAC-SHA256 Transaction (alternative: no
+            username)  . . . . . . . . . . . . . . . . . . . . . . .  41
+     14.5.  R25519-SCHNORR-SHA256 Transaction  . . . . . . . . . . .  42
+     14.6.  R25519-SCHNORR-SHA256 Transaction (alternative: no
+            username)  . . . . . . . . . . . . . . . . . . . . . . .  44
+   15. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  45
+   16. Implementation Notes  . . . . . . . . . . . . . . . . . . . .  45
+   17. Security Considerations . . . . . . . . . . . . . . . . . . .  46
+   18. Normative References  . . . . . . . . . . . . . . . . . . . .  48
+   19. Informative References  . . . . . . . . . . . . . . . . . . .  49
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  49
 
 1.  Introduction
 
@@ -139,6 +159,16 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    authenticating server, have pre-provisioned trust in each other's
    public keys.  They do not define certificate discovery, enrollment,
    or authorization policy.
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 3]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    The X25519 algorithms derive authentication material from the shared
    secret computed by [RFC7748] X25519.  The ristretto255 algorithm uses
@@ -162,13 +192,13 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    roles.  This document defines four new Digest parameters: server-
    pubkey, client-pubkey, client-challenge, and server-response.
 
-
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 3]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
+   Section 13 additionally proposes an opt-in extension: an
+   authenticated offerless INVITE with qop=auth-int, a 2xx carrying the
+   SDP offer and a server Offer-Proof, and a dialog ACK carrying the SDP
+   answer and a client Answer-Proof in separate continuation fields (no
+   new challenge, no copied Authorization, no round trip).  The
+   extension is a proposal for the next revision; the baseline behavior
+   above is unchanged unless both endpoints opt in.
 
 2.  Motivation
 
@@ -187,6 +217,14 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    stored, and protected by both sides.  A compromise of the verifier-
    side secret database can expose password-equivalent material that can
    be used for impersonation.
+
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 4]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    Public-key authentication is often a better fit for these
    environments.  Each endpoint can be provisioned with a private key
@@ -218,14 +256,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    integrity, and transport-layer peer authentication.  However, TLS
    authentication is tied to the transport connection and does not by
    itself define SIP Digest identities, Digest realm scoping, SIP
-
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 4]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    authorization policy, or authentication of individual SIP requests
    and entity bodies through the Digest qop model.  The mechanisms in
    this document are therefore complementary to TLS rather than
@@ -244,6 +274,14 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    UAS  SIP User Agent Server.
 
    X25519 public key  A 32-octet raw X25519 public key as specified by
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 5]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
       [RFC7748].
 
    ristretto255 public key  A 32-octet compressed ristretto255 group
@@ -275,13 +313,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    client-challenge   = "client-challenge" EQUAL b64q
    server-response    = "server-response" EQUAL b64q
 
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 5]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    ALPHA, DIGIT, and DQUOTE are defined by [RFC5234].  EQUAL is
    inherited from the SIP grammar in [RFC3261].
 
@@ -299,6 +330,13 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    32-octet X25519 public key of the authenticating server.  For R25519-
    SCHNORR-SHA256, it contains the 32-octet ristretto255 public key of
    the authenticating server.
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 6]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    A UAC receiving this parameter MUST verify that the decoded public
    key is trusted for the challenged SIP realm, peer, route, outbound
@@ -328,16 +366,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    authenticated server challenge.  It contains at least 128 bits of
    client-generated randomness.
 
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 6]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    The parameter is used by R25519-SCHNORR-SHA256 to allow the UAS to
    prove possession of the private scalar corresponding to server-pubkey
    in the 401 or 407 challenge response.  The UAS MUST NOT echo client-
@@ -358,6 +386,13 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    commitment of 32 octets and s is a canonical scalar modulo the
    ristretto255 group order, encoded as 32 octets.  The decoded value is
    therefore exactly 64 octets.
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 7]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
 5.  Transcript Encoding
 
@@ -382,18 +417,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
    6.  a line feed.
 
-
-
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 7]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    Unless otherwise stated, SIP and Digest string fields are encoded
    exactly as their field values appear after Digest quoted-string
    unescaping.  Binary fields, including public keys, shared secrets,
@@ -413,6 +436,19 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    LF, not a hash of that string.  For example the empty body-hash
    record consists of the ASCII characters body-hash:0: followed by a
    single LF.
+
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 8]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    Text fields use their unescaped UTF-8 octets without normalization.
    The method and digest-uri values are the request method and the
@@ -443,13 +479,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    verifier MUST identify the peer by client-pubkey and realm using
    local policy.
 
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 8]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    When qop=auth-int is used, the authentication calculation includes
    the entity-body hash.  For SIP INVITE requests carrying Session
    Description Protocol (SDP), this provides integrity protection for
@@ -468,6 +497,14 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
    The UAS sends a Digest challenge with algorithm=X25519-HKDF-SHA256
    and server-pubkey.
+
+
+
+
+Sobolyev                   Expires 7 June 2027                  [Page 9]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    WWW-Authenticate: Digest
        realm="sip.example.net",
@@ -497,15 +534,6 @@ Authorization: Digest
 
    Example with username absent:
 
-
-
-
-
-Sobolyev                   Expires 7 June 2027                  [Page 9]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
 Authorization: Digest
     realm="sip.example.net",
     algorithm=X25519-HKDF-SHA256,
@@ -525,6 +553,14 @@ Authorization: Digest
    is the all-zero value.
 
    The Digest response key K is derived with HKDF-SHA256 [RFC5869]:
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 10]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    salt = Transcript("SIP-Digest-X25519-HKDF-SHA256-salt-v1",
                      nonce, cnonce)
@@ -554,14 +590,6 @@ Authorization: Digest
              "SIP-Digest-X25519-HKDF-SHA256-response-v1",
              HA1, nonce, nc, cnonce, qop, HA2))
 
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 10]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    The response value is encoded as lowercase hexadecimal SHA-256
    output.
 
@@ -576,6 +604,19 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
    The UAS sends a Digest challenge with algorithm=X25519-HMAC-SHA256
    and server-pubkey.
+
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 11]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    WWW-Authenticate: Digest
        realm="sip.example.net",
@@ -605,19 +646,6 @@ Authorization: Digest
 
    Example with username absent:
 
-
-
-
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 11]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
 Authorization: Digest
     realm="sip.example.net",
     algorithm=X25519-HMAC-SHA256,
@@ -635,6 +663,16 @@ Authorization: Digest
    UAS computes Z = X25519(server-private-key, client-pubkey).  Both
    sides MUST reject the exchange if the computed X25519 shared secret
    is the all-zero value.
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 12]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    K = SHA-256(Transcript(
            "SIP-Digest-X25519-HMAC-SHA256-key-v1",
@@ -664,20 +702,33 @@ Authorization: Digest
    client-pubkey = x_c * G, where G is the canonical ristretto255 base
    point.
 
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 12]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
 9.1.  Optional Authenticated Server Challenge Request
 
    A UAC MAY request an authenticated server challenge by including
    client-challenge in an initial request.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 13]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
 
    INVITE sip:bob@sip.example.net SIP/2.0
    Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
@@ -725,7 +776,12 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 13]
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 14]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -781,7 +837,7 @@ Content-Length: 0
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 14]
+Sobolyev                   Expires 7 June 2027                 [Page 15]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -837,7 +893,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 15]
+Sobolyev                   Expires 7 June 2027                 [Page 16]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -893,7 +949,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 16]
+Sobolyev                   Expires 7 June 2027                 [Page 17]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -937,7 +993,957 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    exactly the framed entity octets, before decoding text, parsing SDP,
    translating line endings, or serializing a parsed message.
 
-13.  Examples
+13.  Proposed Extension: Authenticated Offerless INVITE (Late Offer)
+
+   This section defines a proposed opt-in extension to the mechanisms in
+   the previous sections.  It is a proposal for the next revision: the
+   baseline behavior specified by the rest of this document is unchanged
+   and requires no support for this extension, and no deployment is
+   expected to implement it until the proposal is finalized.  No
+   implementation, IETF registration, or cryptographic review of the
+   extension itself is claimed; it uses only the primitives defined by
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 18]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   this document (X25519, HKDF-SHA256, HMAC-SHA256, SHA-256, and the
+   ristretto255 Schnorr construction).
+
+13.1.  Status and Baseline Distinction
+
+   Baseline (unchanged).  The UAC sends an INVITE carrying the SDP
+   offer, with authentication per sections 7-12 (including, when needed,
+   the RFC 3261 401 challenge round trip).  The 200 OK carries the SDP
+   answer.  The dialog ACK carries no body and no Authorization.
+   Nothing in this section modifies that flow.
+
+   Proposed extension.  The UAC sends an offerless INVITE: no SDP body,
+   Content-Length: 0, and a qop=auth-int Authorization whose body-hash
+   binds the empty body (section 5).  The 2xx carries the SDP offer
+   together with a server proof (Offer-Proof) over the exact offer
+   octets, and the dialog ACK carries the SDP answer together with a
+   client proof (Answer-Proof) that commits to the verified server
+   proof, the exact offer, and the exact answer.  The proofs are carried
+   in separate continuation fields: the ACK does not reuse or copy the
+   INVITE Authorization.  The media exchange completes in a single
+   2xx+ACK exchange: no new challenge and no additional round trip is
+   introduced for the answer.  If the INVITE is not yet authenticated,
+   the ordinary challenge round trip for the INVITE itself still applies
+   exactly as in the baseline; the extension only changes what happens
+   after the 2xx.
+
+13.2.  Opt-in Negotiation, Downgrade, and Required Policy
+
+   The extension is enabled by a new SIP option tag, SIP25519-LATE-
+   OFFER:
+
+   *  The UAC MUST advertise it in the Supported header of the
+      (offerless) INVITE to request the extension.
+
+   *  The UAS MUST NOT use the extension for an INVITE that does not
+      advertise it.
+
+   *  To accept, the UAS MUST echo Supported: SIP25519-LATE-OFFER in the
+      2xx that carries the SDP offer, and MUST include a valid Offer-
+      Proof in that 2xx.  The UAS MUST NOT echo the tag unless it
+      authenticated the INVITE itself (origin authentication, or a proxy
+      acting as the UAS-side endpoint) and retains the accepted INVITE
+      context defined in section 13.7.
+
+   Downgrade.  If the 2xx does not carry the option tag, the extension
+   is not in effect: the 2xx is an ordinary RFC 3261 late offer, and the
+   UAC MUST send the dialog ACK with an SDP answer as required by RFC
+   3261 section 13.2.2.4 (unauthenticated by this mechanism).  This
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 19]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   document does not mandate a bodyless fallback ACK for a 2xx carrying
+   an SDP offer.  No challenge and no extra round trip is sent in this
+   case.
+
+   Required policy (no silent bypass).  Whether downgrade is acceptable
+   is a local policy decision.  If a UAC whose policy requires
+   authenticated late media advertised the option tag, the UAC MUST NOT
+   silently accept unauthenticated media: a 2xx that lacks the option
+   tag, or that carries the tag without a valid Offer-Proof, is a policy
+   violation and MUST be handled as a rejection (section 13.7).  A path
+   entity that strips the Supported tag or the Offer-Proof header
+   therefore cannot silently bypass required policy; the exchange fails
+   closed (media rejected, dialog torn down) at the cost of call
+   establishment.  Stripping also destroys availability: forwarding
+   proxies MUST NOT strip or modify these headers.
+
+13.3.  Continuation Proof Fields
+
+   The extension adds two new SIP header fields.  They are separate
+   continuation fields: they carry only the proof value, they are not
+   Authorization, and they never carry copied Digest credentials (no nc,
+   no cnonce, no response).  The algorithm and the bound context are
+   recovered from the dialog (the accepted INVITE Authorization selected
+   the algorithm; the transcript below binds the rest).
+
+   Offer-Proof    = "Offer-Proof" HSPACE EQUAL HSPACE b64q
+   Answer-Proof   = "Answer-Proof" HSPACE EQUAL HSPACE b64q
+
+   Offer-Proof is sent by the UAS in the 2xx that carries the SDP late
+   offer; Answer-Proof is sent by the UAC in the dialog ACK that carries
+   the SDP answer.  Both values are unpadded base64url (the b64q
+   production of section 4) of the raw proof octets: 32 octets (an HMAC-
+   SHA256 MAC) for the X25519 algorithms, 64 octets (R || s) for R25519-
+   SCHNORR-SHA256.  Each header field appears at most once and only when
+   the extension is in effect (the option tag is echoed in the 2xx).
+
+13.4.  On-Wire Signaling
+
+   Offerless INVITE.  The INVITE carries no Content-Type and Content-
+   Length: 0, the option tag in Supported, and the same Authorization
+   (or Proxy-Authorization, see section 13.8) as the baseline with
+   qop=auth-int; the empty entity body is bound by the body-hash as
+   defined in section 5.
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 20]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   2xx with late offer and server proof.  The 2xx carries a Contact, the
+   option tag in Supported, an Offer-Proof header, and the SDP offer as
+   the entity body.  The exact offer octets (before any re-
+   serialization) are the bytes the UAS binds in the proof and the UAC
+   must verify before answering.
+
+   Dialog ACK with answer and client proof.  The ACK is the RFC 3261
+   dialog ACK for the 2xx: a fresh branch, the 2xx To tag, the numeric
+   CSeq of the INVITE, and a request-target equal to the 2xx Contact
+   URI.  In addition it carries Content-Type: application/sdp, the SDP
+   answer as the entity body, and an Answer-Proof header.  The ACK
+   carries no Authorization: the client proof is not a reuse of the
+   INVITE proof and does not copy the INVITE Digest credentials; the
+   INVITE response is only an input (an anchor) to the transcript, and
+   the client key is already established by the authenticated INVITE.
+
+   No response to the ACK.  This extension defines no response to the
+   ACK.  The UAS MUST NOT send a response to the 2xx dialog ACK, and the
+   UAC MUST ignore any response to its ACK, as in RFC 3261.
+
+13.5.  Canonical Transcripts
+
+   Both proofs bind the same context through two domain-separated
+   canonical transcripts, using the framing of section 5.  The server
+   proof transcript binds the exact offer octets, the accepted INVITE
+   proof/context, the option selection, the 2xx Contact (the
+   authenticated contact/target), and the dialog identifiers.  The
+   client proof transcript additionally commits to the verified server
+   proof (the exact Offer-Proof value) and the exact answer octets:
+
+   T_srv = Transcript("SIP25519-LateOffer-ServerProof-v1",
+           algorithm, realm, username,
+           call-id, from-tag, to-tag, cseq, contact, option-tag,
+           nonce, nc-invite, cnonce-invite, response-invite,
+           server-pubkey, client-pubkey,
+           offer-hash)
+
+   T_cli = Transcript("SIP25519-LateOffer-ClientProof-v1",
+           algorithm, realm, username,
+           call-id, from-tag, to-tag, cseq, contact, option-tag,
+           nonce, nc-invite, cnonce-invite, response-invite,
+           server-pubkey, client-pubkey,
+           offer-hash, offer-proof, answer-hash)
+
+   The fields after the label are the literal, case-sensitive field
+   names in transmission order.  nc-invite, cnonce-invite, and response-
+   invite are the nc, cnonce, and response values of the accepted INVITE
+   (the INVITE response as transmitted: lowercase hexadecimal for the
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 21]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   X25519 algorithms, unpadded base64url for R25519-SCHNORR-SHA256).
+   call-id, from-tag, to-tag, and cseq are the Call-ID, the From tag,
+   the 2xx To tag, and the numeric CSeq of the INVITE (equal to the ACK
+   CSeq) as the transmitted decimal string.  contact is the 2xx Contact
+   URI (equal to the ACK request-target).  option-tag is the literal
+   string SIP25519-LATE-OFFER (the option selection).  offer-hash and
+   answer-hash are the raw 32-octet SHA-256 digests of the exact 2xx
+   offer octets and the exact ACK answer octets, respectively.  offer-
+   proof is the raw proof octets of the Offer-Proof value as received/
+   verified.  server-pubkey and client-pubkey are the raw 32-octet
+   public keys.
+
+13.6.  Key and Proof Derivation
+
+   Both roles derive fresh, role-separated keys from the X25519 shared
+   secret Z computed as in section 7.3 or 8.3 (the all-zero shared
+   secret is rejected), anchored to the accepted INVITE proof/context,
+   using domain-separated HKDF for key derivation and HMAC-SHA256 as the
+   MAC primitive.  The server and client roles use independent role
+   labels, so a key or proof generated for one role, dialog, or INVITE
+   context cannot be replayed for another.  For both X25519 algorithms,
+   using the algorithm-specific domain-separation prefix (SIP-Digest-
+   X25519-HKDF-SHA256-late-offer- or SIP-Digest-X25519-HMAC-SHA256-late-
+   offer-):
+
+   salt     = Transcript(prefix || "salt-v1", nonce, nc-invite, cnonce-invite)
+   info_srv = Transcript(prefix || "server-v1", algorithm, username, realm,
+                         server-pubkey, client-pubkey)
+   info_cli = Transcript(prefix || "client-v1", algorithm, username, realm,
+                         server-pubkey, client-pubkey)
+
+   K_srv = HKDF-SHA256(IKM = Z, salt = salt, info = info_srv, L = 32)
+   K_cli = HKDF-SHA256(IKM = Z, salt = salt, info = info_cli, L = 32)
+
+   Offer-Proof  = HMAC-SHA256(K_srv, T_srv)
+   Answer-Proof = HMAC-SHA256(K_cli, T_cli)
+
+   For R25519-SCHNORR-SHA256, each role produces a fresh, role-separated
+   Schnorr proof over its transcript using the primitives of section
+   9.4, with fresh random nonces and independent challenge labels:
+
+
+
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 22]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   R_s = r_s * G
+   c_s = SHA-256(Transcript(
+          "SIP-Digest-R25519-SCHNORR-SHA256-LateOfferServer-c-v1",
+          T_srv, R_s)) mod L
+   s_s = r_s + c_s * x_s mod L
+   Offer-Proof = base64url(R_s || s_s)
+
+   R_c = r_c * G
+   c_c = SHA-256(Transcript(
+          "SIP-Digest-R25519-SCHNORR-SHA256-LateOfferClient-c-v1",
+          T_cli, R_c)) mod L
+   s_c = r_c + c_c * x_c mod L
+   Answer-Proof = base64url(R_c || s_c)
+
+   r_s and r_c are fresh random scalars per 2xx and per ACK,
+   respectively (deterministic nonce generation with equivalent security
+   is acceptable per section 17).  The encoding and rejection rules of
+   section 9.4 apply to both proofs: unpadded base64url of exactly 64
+   octets, canonical ristretto255 encodings, and rejection of s greater
+   than or equal to L.
+
+13.7.  Verification and Failure Behavior
+
+   Client side (verify the offer before answering).  On receipt of the
+   2xx, the UAC:
+
+   1.  verifies the server's identity before trusting the offer: server-
+       pubkey (or, for R25519-SCHNORR-SHA256 under local policy, the
+       authenticated challenge of section 9.1) must be trusted;
+
+   2.  checks that the 2xx carries the option tag and an Offer-Proof
+       (otherwise: the downgrade or required-policy handling of section
+       13.2 applies);
+
+   3.  recomputes T_srv from the exact received offer octets, the dialog
+       identifiers, the 2xx Contact, the option tag, and the accepted
+       INVITE context;
+
+   4.  verifies the Offer-Proof (constant-time comparison for the X25519
+       algorithms; the section 9.4 equation s_s * G == R_s + c_s * A_s
+       for R25519-SCHNORR-SHA256);
+
+   5.  if valid, generates the SDP answer, computes Answer-Proof over
+       T_cli (committing to the verified Offer-Proof value, offer-hash,
+       and answer-hash), and sends the dialog ACK with the answer and
+       the Answer-Proof;
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 23]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   6.  if invalid or missing, rejects the media and handles the 2xx per
+       RFC 3261 section 13.2.2.4: the UAC MUST still ACK the 2xx; for a
+       syntactically valid offer the ACK carries an SDP answer with no
+       acceptable media (the offer is rejected), and the UAC MAY omit
+       the answer if the offer is syntactically invalid; the UAC MUST
+       then close the dialog with BYE.  There is no CANCEL after the 2xx
+       (the request is no longer pending), no challenge, no new round
+       trip, and no fallback to unauthenticated media.
+
+   Server side (verify the answer).  On receipt of the dialog ACK, the
+   UAS MUST verify, in addition to the RFC 3261 dialog-ACK rules:
+
+   *  the dialog is in late-offer state (the option tag was accepted and
+      the SDP offer was sent in the 2xx with the Offer-Proof);
+
+   *  the Call-ID, From tag, 2xx To tag, and numeric CSeq match the
+      stored 2xx context, and the ACK request-target equals the stored
+      2xx Contact URI;
+
+   *  an Answer-Proof is present;
+
+   *  the offer octets embedded in T_cli are exactly the octets the UAS
+      sent in the 2xx, the offer-proof field is exactly the Offer-Proof
+      value the UAS sent, and the answer octets are the received framed
+      entity body; and
+
+   *  the Answer-Proof verifies against T_cli (constant-time comparison
+      for the X25519 algorithms, the section 9.4 equation s_c * G == R_c
+      + c_c * A_c for R25519-SCHNORR-SHA256).
+
+   If the Answer-Proof is absent or any check fails, the UAS MUST
+   discard the answer and reject the media, MUST NOT send any response
+   to the ACK (there is no challenge in reply to the ACK and no new
+   round trip), MUST tear down the dialog (BYE), and MUST release the
+   late-offer state.  An Answer-Proof on a dialog that never accepted
+   the extension, or whose late-offer state has expired, is treated as
+   invalid.
+
+13.8.  Forks, Retransmission, Expiry, and Scope
+
+   Forks.  Every instance that sends a 2xx carrying the option tag MUST
+   have authenticated the INVITE itself; a forked 2xx without the tag is
+   handled as the baseline.  The Offer-Proof binds the 2xx To tag, the
+   Contact, the exact offer octets, the Call-ID, and the CSeq, so the
+   offer cannot be redirected to a different fork or accepted against a
+   modified offer, and the Answer-Proof (which commits to the verified
+   server proof) cannot be replayed against a fork that issued a
+   different server proof.
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 24]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   Retransmission and idempotency.  An exact retransmission of the ACK
+   (same branch, same Answer-Proof, same body) MAY receive the prior
+   result without a second application action, as in section 11; a
+   changed request or proof MUST NOT inherit that result.  The ACK
+   carries no Digest parameters, so there is no nc accounting for the
+   extension.
+
+   Expiry and bounded state.  The late-offer context (the accepted
+   INVITE proof/context, the 2xx To tag and Contact, the sent Offer-
+   Proof value, and the exact offer octets) MUST be bound to the dialog
+   and MUST be released when the Answer-Proof verifies, when the dialog
+   terminates, or when the INVITE transaction times out.  Nonces expire
+   as in section 11.  The UAS MUST bound the number of pending late-
+   offer contexts (for example by a per-realm limit) and MUST NOT create
+   unbounded state for INVITEs that advertise the tag; when the limit is
+   reached the UAS SHOULD NOT accept the extension for new dialogs
+   (downgrade per section 13.2).
+
+   Proxy versus endpoint.  The entity that authenticated the INVITE and
+   created the dialog is the entity that computes the Offer-Proof and
+   verifies the Answer-Proof.  For origin authentication this is the
+   UAS, or a proxy acting as the UAS-side endpoint whose Contact is in
+   the 2xx.  If the INVITE was authenticated by a 407 proxy and the 2xx
+   Contact is not that proxy, the extension MUST NOT be used (downgrade
+   per section 13.2).  A forwarding proxy MUST NOT verify, recompute,
+   strip, or modify the Offer-Proof or Answer-Proof headers; it forwards
+   them unchanged.  (A proxy that did strip them causes the extension to
+   fail closed, per section 13.2.)
+
+   No claims on PRACK or other media.  This extension defines nothing
+   about PRACK, early media, re-INVITEs carrying new offers, media
+   encryption, or media timing.  It authenticates only the 2xx late
+   offer and the ACK answer of a single dialog, using only the
+   primitives of this document.
+
+13.9.  Worked Flow
+
+   The flows below are complete SIP transactions computed from the fixed
+   test keys and deterministic commitment scalars in the vectors
+   directory.  The baseline authenticated-retry flow for the INVITE
+   (sections 22.2 and 8.1.3.5 of RFC 3261) is unchanged: the UAC sends
+   an offerless INVITE, receives a 401, ACKs it on the original branch
+   with the original numeric CSeq, and re-sends the offerless INVITE
+   with the Authorization (qop=auth-int, empty body) on a fresh branch
+   with CSeq+1.  The extension is what follows: the 200 OK carries the
+   SDP offer, the option tag, and the server Offer-Proof; the dialog ACK
+   carries the SDP answer and the client Answer-Proof, and no
+   Authorization; the UAS sends no response to the ACK.  There is no new
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 25]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   challenge and no additional round trip.  (A UAC that already holds a
+   valid challenge context from earlier signaling sends the offerless
+   INVITE with the Authorization from the start and skips the 401
+   exchange.)
+
+13.9.1.  X25519-HKDF-SHA256 Worked Flow
+
+   Offerless INVITE advertising the option tag.
+
+   INVITE sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 INVITE
+   Contact: <sip:alice@client.example.org:5061;transport=TLS>
+   Supported: SIP25519-LATE-OFFER
+   Content-Length: 0
+
+   Challenge (401 Unauthorized).
+
+   SIP/2.0 401 Unauthorized
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 69
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=a6c85cf
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 INVITE
+   WWW-Authenticate: Digest realm="sip.example.net",
+    algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+    qop="auth,auth-int",
+    server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+   Content-Length: 0
+
+   ACK for the 401: original branch, original numeric CSeq, the 401 To
+   tag.
+
+   ACK sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=a6c85cf
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 ACK
+   Content-Length: 0
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 26]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int
+   over the empty body.
+
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="c1083147478f475494a66648a94fd5f9f0bf972a305d4b2a90cc99d6ec66f5f9"
+Content-Length: 0
+
+   Success (200 OK): the SDP late offer, the option tag, a Contact, and
+   the server Offer-Proof.
+
+   SIP/2.0 200 OK
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+   Max-Forwards: 69
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 INVITE
+   Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+   Supported: SIP25519-LATE-OFFER
+   Offer-Proof: "eU6V5JL_alWRXjD56AHJKS0AoPe5LwAsfZmOT4FUYsU"
+   Content-Type: application/sdp
+   Content-Length: 130
+
+   v=0
+   o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+   s=-
+   c=IN IP4 192.0.2.2
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+   Dialog ACK: new branch, the 200 To tag, target is the 200 Contact;
+   body is the SDP answer with the client Answer-Proof (no
+   Authorization).  The UAS sends no response to this ACK.
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 27]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 ACK
+   Answer-Proof: "3ZWxVwfmwwGBGrbJm5pTogz_rAA0mfflH6w24u7kqMs"
+   Content-Type: application/sdp
+   Content-Length: 132
+
+   v=0
+   o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+   s=-
+   c=IN IP4 192.0.2.1
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+13.9.2.  X25519-HMAC-SHA256 Worked Flow
+
+   Offerless INVITE advertising the option tag.
+
+   INVITE sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 INVITE
+   Contact: <sip:alice@client.example.org:5061;transport=TLS>
+   Supported: SIP25519-LATE-OFFER
+   Content-Length: 0
+
+   Challenge (401 Unauthorized).
+
+   SIP/2.0 401 Unauthorized
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 69
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=a6c85cf
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 INVITE
+   WWW-Authenticate: Digest realm="sip.example.net",
+    algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+    qop="auth,auth-int",
+    server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+   Content-Length: 0
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 28]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   ACK for the 401: original branch, original numeric CSeq, the 401 To
+   tag.
+
+   ACK sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=a6c85cf
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 ACK
+   Content-Length: 0
+
+   Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int
+   over the empty body.
+
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="725e65a265c38deae6412b9977b1882ee353102cc4aef94b37110b36f8824b10"
+Content-Length: 0
+
+   Success (200 OK): the SDP late offer, the option tag, a Contact, and
+   the server Offer-Proof.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 29]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   SIP/2.0 200 OK
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+   Max-Forwards: 69
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 INVITE
+   Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+   Supported: SIP25519-LATE-OFFER
+   Offer-Proof: "HUYN6Z6f-mES4nKxSCZUIB2HjOfJj9gBBWmM_7FNj38"
+   Content-Type: application/sdp
+   Content-Length: 130
+
+   v=0
+   o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+   s=-
+   c=IN IP4 192.0.2.2
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+   Dialog ACK: new branch, the 200 To tag, target is the 200 Contact;
+   body is the SDP answer with the client Answer-Proof (no
+   Authorization).
+
+   ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 ACK
+   Answer-Proof: "7JR0EBS5zCLiVtlBqJBQiDkzO3b65GYloS4LkkGCOnw"
+   Content-Type: application/sdp
+   Content-Length: 132
+
+   v=0
+   o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+   s=-
+   c=IN IP4 192.0.2.1
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+13.9.3.  R25519-SCHNORR-SHA256 Worked Flow
+
+   Offerless INVITE advertising the option tag and the pre-challenge
+   client-challenge.
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 30]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   INVITE sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 INVITE
+   Contact: <sip:alice@client.example.org:5061;transport=TLS>
+   Supported: SIP25519-LATE-OFFER
+   Authorization: Digest algorithm=R25519-SCHNORR-SHA256,
+    client-challenge="AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+   Content-Length: 0
+
+   Challenge (401 Unauthorized) with the authenticated server challenge.
+
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="XFWRz1KXFZAyD36fbaM8_5-j_qetB5CW9NNuppFIfzY",
+ server-response="RPU1IJJuyB-9Wjh4Rb6334WpaiTs4Yc4vc-mp4IqF21txYIewsJEFO4EElmhsWlI1bAOoJaxGOM67luSytizAA"
+Content-Length: 0
+
+   ACK for the 401: original branch, original numeric CSeq, the 401 To
+   tag.
+
+   ACK sip:bob@sip.example.net SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=a6c85cf
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314159 ACK
+   Content-Length: 0
+
+   Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int
+   over the empty body.
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 31]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="rE3pcgyWQnlrOJeziWeDffoAfdadGa2UsBjLkqfU5T4",
+ response="KAm-Whw4jEwAcKXGas5Qf-reSIKFkDFGdMsKb9lx6QMLFhCnGb-hJdb-AskqrbaMHW-oVtXWuqXIlOaJyM_gDQ"
+Content-Length: 0
+
+   Success (200 OK): the SDP late offer, the option tag, a Contact, and
+   the server Offer-Proof (a fresh Schnorr proof).
+
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Offer-Proof: "5JDTHzrDYzAzv_hJXVEOzYGX20mZYtaEg6E0reNQkjsWsXoKZXt4hSFMe4Y_ooIRMNyLysUJas-A241U5uD1BQ"
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+
+   Dialog ACK: new branch, the 200 To tag, target is the 200 Contact;
+   body is the SDP answer with the client Answer-Proof (a fresh Schnorr
+   proof, no Authorization).
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 32]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Answer-Proof: "GHM8HxrXkQZxhKkHcAKaTXRpm59dCY1Q-Iqp2Lv46HKm5AyMnGSmljPro19ktNhSIGVOOvrCe4Et25irVeC_CA"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+
+13.9.4.  Downgrade (UAS Did Not Accept the Extension)
+
+   The UAS sends a 200 OK with the SDP late offer but without the option
+   tag and without an Offer-Proof.  The extension is not in effect; per
+   RFC 3261 section 13.2.2.4 the UAC ACKs the 2xx with the SDP answer,
+   without any Authorization or proof headers.  A UAC whose policy
+   requires the extension rejects the offer instead (section 13.2) and
+   sends BYE after the ACK.
+
+   Authenticated offerless INVITE (as above).
+
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="c1083147478f475494a66648a94fd5f9f0bf972a305d4b2a90cc99d6ec66f5f9"
+Content-Length: 0
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 33]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   200 OK without the option tag and without an Offer-Proof (baseline
+   late offer).
+
+   SIP/2.0 200 OK
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+   Max-Forwards: 69
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 INVITE
+   Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+   Content-Type: application/sdp
+   Content-Length: 130
+
+   v=0
+   o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+   s=-
+   c=IN IP4 192.0.2.2
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+   Plain dialog ACK with the SDP answer (no Authorization, no Answer-
+   Proof).
+
+   ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+   Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+   Max-Forwards: 70
+   From: "Alice" <sip:alice@example.org>;tag=1928301774
+   To: <sip:bob@sip.example.net>;tag=b7d96dg
+   Call-ID: a84b4c76e66710@example.org
+   CSeq: 314160 ACK
+   Content-Type: application/sdp
+   Content-Length: 132
+
+   v=0
+   o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+   s=-
+   c=IN IP4 192.0.2.1
+   t=0 0
+   m=audio 49170 RTP/AVP 0
+   a=rtpmap:0 PCMU/8000
+
+13.10.  Rejection Vectors
+
+   The machine-readable vectors in vectors/late-offer.json (reproducible
+   with scripts/vectors.py) include, for each of the three algorithms,
+   the following mutations.  Each one MUST be rejected:
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 34]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   Client side (verification of the Offer-Proof in the 2xx):
+
+   1.  one octet of the exact 2xx offer differs (tampered offer);
+
+   2.  the Offer-Proof is all-zero (bad proof);
+
+   3.  the 2xx echoes the option tag but carries no Offer-Proof at all
+       (missing proof);
+
+   4.  the client Answer-Proof is reflected back as the Offer-Proof
+       (reflected proof, wrong role); and
+
+   5.  a server proof computed for another dialog (different Call-ID) is
+       reflected into this 2xx (reflected foreign proof).  The vectors
+       also cover a mutated 2xx Contact URI.
+
+   Server side (verification of the Answer-Proof in the ACK):
+
+   6.  one octet of the exact ACK answer differs (tampered answer);
+
+   7.  the INVITE response/proof is reflected as the Answer-Proof
+       (reflected proof, wrong role); and
+
+   8.  a client proof computed for another dialog (different Call-ID) is
+       reflected into this ACK (reflected foreign proof).
+
+   For the X25519 algorithms the recomputed MAC under each mutation
+   differs from the stored proof and verification fails; for example,
+   with X25519-HKDF-SHA256 the valid Offer-Proof is
+   eU6V5JL_alWRXjD56AHJKS0AoPe5LwAsfZmOT4FUYsU, and one octet appended
+   to the offer yields a transcript whose verification fails.  For
+   R25519-SCHNORR-SHA256 the valid proofs do not verify against any
+   mutated transcript, and a proof from the other role or another dialog
+   does not verify.  The downgrade flow is separately exercised as a
+   structural vector (baseline 13.2.2.4 ACK with the SDP answer, no
+   proof headers, no Authorization).
+
+14.  Examples
 
    The examples below are complete SIP transactions computed from the
    fixed test keys and the deterministic commitment scalars in the
@@ -946,22 +1952,22 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    receives a 401, sends an ACK for that 401 on the original branch with
    the original numeric CSeq and the 401 To tag, then retransmits the
    INVITE with the Authorization on a fresh branch with the CSeq
+   incremented by one; the 200 OK (with the SDP answer and a Contact)
+   and the dialog ACK (new branch, the 200 To tag, targeting the 200
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 17]
+Sobolyev                   Expires 7 June 2027                 [Page 35]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
-   incremented by one; the 200 OK (with the SDP answer and a Contact)
-   and the dialog ACK (new branch, the 200 To tag, targeting the 200
    Contact) complete the dialog.  Every Content-Length is the exact
    octet count of the entity body that follows.  A separate, clearly
    labelled subsection shows the alternative no-username Authorization;
    it is an alternative form, not a message in the transaction.
 
-13.1.  X25519-HKDF-SHA256 Transaction
+14.1.  X25519-HKDF-SHA256 Transaction
 
    Initial INVITE with an SDP offer and no credentials.
 
@@ -1005,7 +2011,9 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 18]
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 36]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1061,7 +2069,7 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 19]
+Sobolyev                   Expires 7 June 2027                 [Page 37]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1097,7 +2105,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    CSeq: 314160 ACK
    Content-Length: 0
 
-13.2.  X25519-HKDF-SHA256 Transaction (alternative: no username)
+14.2.  X25519-HKDF-SHA256 Transaction (alternative: no username)
 
    Alternatively, the UAC may omit username (qop=auth, no body).  This
    is an alternative Authorization value for an authenticated INVITE in
@@ -1117,12 +2125,12 @@ Authorization: Digest
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 20]
+Sobolyev                   Expires 7 June 2027                 [Page 38]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
-13.3.  X25519-HMAC-SHA256 Transaction
+14.3.  X25519-HMAC-SHA256 Transaction
 
    Initial INVITE with an SDP offer and no credentials.
 
@@ -1173,7 +2181,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 21]
+Sobolyev                   Expires 7 June 2027                 [Page 39]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1229,7 +2237,7 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 22]
+Sobolyev                   Expires 7 June 2027                 [Page 40]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1265,7 +2273,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    CSeq: 314160 ACK
    Content-Length: 0
 
-13.4.  X25519-HMAC-SHA256 Transaction (alternative: no username)
+14.4.  X25519-HMAC-SHA256 Transaction (alternative: no username)
 
    Alternatively, the UAC may omit username (qop=auth, no body).  This
    is an alternative Authorization value for an authenticated INVITE in
@@ -1285,12 +2293,12 @@ Authorization: Digest
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 23]
+Sobolyev                   Expires 7 June 2027                 [Page 41]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
-13.5.  R25519-SCHNORR-SHA256 Transaction
+14.5.  R25519-SCHNORR-SHA256 Transaction
 
    Initial INVITE carrying the pre-challenge client-challenge (SDP
    offer).
@@ -1341,7 +2349,7 @@ Content-Length: 0
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 24]
+Sobolyev                   Expires 7 June 2027                 [Page 42]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1397,7 +2405,7 @@ a=rtpmap:0 PCMU/8000
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 25]
+Sobolyev                   Expires 7 June 2027                 [Page 43]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
@@ -1433,7 +2441,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    CSeq: 314160 ACK
    Content-Length: 0
 
-13.6.  R25519-SCHNORR-SHA256 Transaction (alternative: no username)
+14.6.  R25519-SCHNORR-SHA256 Transaction (alternative: no username)
 
    Alternatively, the UAC may omit username (qop=auth, no body).  This
    is an alternative Authorization value for an authenticated INVITE in
@@ -1453,12 +2461,12 @@ Authorization: Digest
 
 
 
-Sobolyev                   Expires 7 June 2027                 [Page 26]
+Sobolyev                   Expires 7 June 2027                 [Page 44]
 
 Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
 
-14.  IANA Considerations
+15.  IANA Considerations
 
    This document requests registration of the following Digest algorithm
    tokens in the applicable Digest algorithm registry:
@@ -1473,7 +2481,13 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    this document: server-pubkey, client-pubkey, client-challenge, and
    server-response.
 
-15.  Implementation Notes
+   For the proposed extension in Section 13, this document requests
+   registration of the SIP option tag SIP25519-LATE-OFFER in the SIP
+   Option Tags registry and of the SIP header fields Offer-Proof and
+   Answer-Proof in the SIP header field registry.  These requests are
+   part of the proposal; none of them is registered yet.
+
+16.  Implementation Notes
 
    The SIP25519 project repository [SIP25519] contains the draft source,
    machine-readable test vectors, and scripts for reproducing the
@@ -1501,19 +2515,18 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    identity-bearing material and apply local authorization policy before
    accepting a request.
 
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 45]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
    Provision client and server keys independently.  Deliver public keys
    over an authenticated provisioning channel.  A trust record
    associates a client public key with its authorized identity in a
    realm; a pin associates a server public key with the expected
    authentication domain.  Do not choose that domain solely on the basis
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 27]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
-
    of an untrusted challenge.  Generate separate private keys for X25519
    and ristretto255.  Never use private keys or signing nonces from
    published test vectors.
@@ -1532,7 +2545,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    specification MUST support the absence of username for the algorithms
    defined here.
 
-16.  Security Considerations
+17.  Security Considerations
 
    This mechanism prevents impersonation only when both sides have
    securely provisioned peer public keys, bind those keys to the
@@ -1552,23 +2565,25 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    the challenge.  The server-response parameter provides authenticated
    server challenges when required by local policy.
 
+
+
+
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 46]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
    The ristretto255 Schnorr algorithm authenticates the UAC by proving
    knowledge of the private scalar corresponding to client-pubkey, bound
    to the SIP Digest transcript.  The server-response parameter
    authenticates the server challenge by proving knowledge of the
    private scalar corresponding to server-pubkey, bound to a UAC-
    generated client-challenge.
-
-
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 28]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
 
    Nonce freshness, nonce-count validation, client nonce validation, and
    replay-cache enforcement are part of the security of this mechanism.
@@ -1598,7 +2613,33 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
    or hash responses and SHOULD use constant-time scalar and group
    operations where provided by the cryptographic library.
 
-17.  Normative References
+   The proposed late-offer extension (Section 13) derives fresh, role-
+   separated keys (via HKDF) and proofs per dialog, anchored to the
+   accepted INVITE proof/context and bound to the exact offer and answer
+   octets, the dialog identifiers (Call-ID, tags, CSeq), the 2xx
+   Contact, and the option selection.  The server Offer-Proof
+   authenticates the offer to the UAC before the UAC answers; the client
+   Answer-Proof commits to the verified server proof, the exact offer,
+   and the exact answer.  This prevents the offer from being accepted
+   while modified, and the answer from being replayed across dialogs or
+   forks, against a fork that issued a different server proof, or via
+   reflection of the other role's proof or of the INVITE proof.  The
+   extension provides no confidentiality: the offer and answer remain
+   plaintext.  It fails closed: invalid or missing proofs cause media
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 47]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
+   rejection and dialog teardown (BYE), never a new challenge or a
+   response to the ACK, so a malformed, forged, or stripped exchange
+   cannot force additional round trips and a stripped Supported/Offer-
+   Proof cannot silently bypass a policy that requires the extension.
+
+18.  Normative References
 
    [RFC2104]  Krawczyk, H., Bellare, M., and R. Canetti, "HMAC: Keyed-
               Hashing for Message Authentication", RFC 2104,
@@ -1615,16 +2656,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
               Schooler, "SIP: Session Initiation Protocol", RFC 3261,
               DOI 10.17487/RFC3261, July 2002,
               <https://www.rfc-editor.org/info/rfc3261>.
-
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 29]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
 
    [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
               Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
@@ -1649,6 +2680,16 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
               for Security", RFC 7748, DOI 10.17487/RFC7748, January
               2016, <https://www.rfc-editor.org/info/rfc7748>.
 
+
+
+
+
+
+Sobolyev                   Expires 7 June 2027                 [Page 48]
+
+Internet-Draft    SIP Digest Public-Key Authentication     December 2026
+
+
    [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
               2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
               May 2017, <https://www.rfc-editor.org/info/rfc8174>.
@@ -1663,7 +2704,7 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
               decaf448 Groups", RFC 9496, DOI 10.17487/RFC9496, December
               2023, <https://www.rfc-editor.org/info/rfc9496>.
 
-18.  Informative References
+19.  Informative References
 
    [SIP25519] Sippy Software, Inc., "SIP25519 draft source and test
               vectors", <https://github.com/sippy/sip25519>.
@@ -1673,14 +2714,6 @@ Internet-Draft    SIP Digest Public-Key Authentication     December 2026
 
    [PY-EDDSA] Sobolyev, M., "py-eddsa, version 1.0.0",
               <https://github.com/sobomax/py-eddsa/tree/v1.0.0>.
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 30]
-
-Internet-Draft    SIP Digest Public-Key Authentication     December 2026
-
 
 Author's Address
 
@@ -1708,29 +2741,4 @@ Author's Address
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-Sobolyev                   Expires 7 June 2027                 [Page 31]
+Sobolyev                   Expires 7 June 2027                 [Page 49]
