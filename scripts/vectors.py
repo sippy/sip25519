@@ -6,7 +6,7 @@
 # library (hashlib, hmac, base64, json, xml.etree).  It embeds from-scratch,
 # test-only implementations of X25519 (RFC 7748) and Ristretto255
 # (RFC 9496) that are validated at run time against the pinned RFC vectors.
-# It therefore reproduces the draft §13 / §7 / §8 / §9 examples and the
+# It therefore reproduces the draft §14 / §7 / §8 / §9 / §13 examples and the
 # machine-readable fixtures deterministically WITHOUT depending on the local
 # sip25519 (sippy) checkout or the eddsa C wheel -- i.e. it is reproducible
 # in CI on a plain Ubuntu image.  (An optional system libsodium cross-check
@@ -17,7 +17,9 @@
 #   - Ristretto255: the reference-test seed scalars (bytes 1..32 / 33..64
 #     reduced mod L) and the deterministic commitment (Schnorr nonce) scalars
 #     r = 7 (server proof) and r = 11, 13, 17 (UAC proofs) plus 19, 23 for
-#     the clean-SDP coverage vectors.
+#     the clean-SDP coverage vectors, and r = 29 (offerless-INVITE proof),
+#     r = 37 (server Offer-Proof) and r = 31 (client Answer-Proof) for the
+#     proposed late-offer extension (draft section 13).
 #
 # Modes:
 #   --emit            (re)write the machine-readable fixtures under vectors/
@@ -333,6 +335,17 @@ _LABELS = {
     'r_srv_c': 'SIP-Digest-R25519-SCHNORR-SHA256-ServerChallenge-c-v1',
     'r_uac': 'SIP-Digest-R25519-SCHNORR-SHA256-UAC-v1',
     'r_uac_c': 'SIP-Digest-R25519-SCHNORR-SHA256-UAC-c-v1',
+    # Proposed late-offer extension (draft section 13).
+    'lo_srv': 'SIP25519-LateOffer-ServerProof-v1',
+    'lo_cli': 'SIP25519-LateOffer-ClientProof-v1',
+    'lo_hkdf_salt': 'SIP-Digest-X25519-HKDF-SHA256-late-offer-salt-v1',
+    'lo_hkdf_srv_info': 'SIP-Digest-X25519-HKDF-SHA256-late-offer-server-v1',
+    'lo_hkdf_cli_info': 'SIP-Digest-X25519-HKDF-SHA256-late-offer-client-v1',
+    'lo_hmac_salt': 'SIP-Digest-X25519-HMAC-SHA256-late-offer-salt-v1',
+    'lo_hmac_srv_info': 'SIP-Digest-X25519-HMAC-SHA256-late-offer-server-v1',
+    'lo_hmac_cli_info': 'SIP-Digest-X25519-HMAC-SHA256-late-offer-client-v1',
+    'lo_r_srv_c': 'SIP-Digest-R25519-SCHNORR-SHA256-LateOfferServer-c-v1',
+    'lo_r_cli_c': 'SIP-Digest-R25519-SCHNORR-SHA256-LateOfferClient-c-v1',
 }
 
 
@@ -530,6 +543,340 @@ SIP = {
     'target_contact': 'sip:bob@sip.example.net:5061;transport=TLS',  # 200 Contact
 }
 
+# --- Proposed late-offer extension (draft section 13): fixed test context ---
+# The 2xx late offer reuses the "bob" SDP octets and the ACK answer reuses
+# the "alice" SDP octets, so the exact offer/answer bytes are the same
+# constants as the section-14 examples.
+LATE_OFFER_TAG = 'SIP25519-LATE-OFFER'
+LATE = {
+    'ack_cseq': str(SIP['cseq1']),      # dialog ACK CSeq == authenticated INVITE CSeq
+    'contact': SIP['target_contact'],   # 2xx Contact URI (== ACK request-target)
+    'offer': SDP_ANSWER,                # exact 2xx SDP late offer octets
+    'answer': SDP_OFFER,                # exact ACK SDP answer octets
+}
+R_LATE_INVITE = le32(29)   # R25519 commitment for the offerless-INVITE proof
+R_LATE_SRV = le32(37)      # R25519 commitment for the server Offer-Proof
+R_LATE_CLI = le32(31)      # R25519 commitment for the client Answer-Proof
+
+
+# ===========================================================================
+# Proposed late-offer extension (draft section 13).
+# ===========================================================================
+def _late_pubkeys(algorithm):
+    if algorithm == ALG_R25519:
+        return A_S, A_C
+    return RFC7748_B_PK, RFC7748_A_PK
+
+
+def late_offer_t_srv(algorithm, response_invite, username='alice',
+                     nonce=NONCE, nc_inv=NC, cnonce_inv=CNONCE,
+                     call_id=SIP['call_id'], from_tag=SIP['from_tag'],
+                     to_tag=SIP['tag_200'], cseq=LATE['ack_cseq'],
+                     contact=LATE['contact'], offer=LATE['offer']):
+    """Server proof transcript: the exact offer octets (SHA-256), the
+    accepted INVITE proof/context, the option selection, the 2xx Contact,
+    and the dialog identifiers."""
+    spk, cpk = _late_pubkeys(algorithm)
+    return transcript(_LABELS['lo_srv'], [
+        ('algorithm', algorithm), ('realm', REALM), ('username', username),
+        ('call-id', call_id), ('from-tag', from_tag), ('to-tag', to_tag),
+        ('cseq', cseq), ('contact', contact), ('option-tag', LATE_OFFER_TAG),
+        ('nonce', nonce), ('nc-invite', nc_inv), ('cnonce-invite', cnonce_inv),
+        ('response-invite', response_invite),
+        ('server-pubkey', spk), ('client-pubkey', cpk),
+        ('offer-hash', hashlib.sha256(offer).digest()),
+    ])
+
+
+def late_offer_t_cli(algorithm, response_invite, offer_proof,
+                     username='alice', nonce=NONCE, nc_inv=NC,
+                     cnonce_inv=CNONCE, call_id=SIP['call_id'],
+                     from_tag=SIP['from_tag'], to_tag=SIP['tag_200'],
+                     cseq=LATE['ack_cseq'], contact=LATE['contact'],
+                     offer=LATE['offer'], answer=LATE['answer']):
+    """Client proof transcript: commits to the verified server proof
+    (raw offer-proof octets), the exact offer, and the exact answer,
+    under the same context as the server proof transcript."""
+    spk, cpk = _late_pubkeys(algorithm)
+    return transcript(_LABELS['lo_cli'], [
+        ('algorithm', algorithm), ('realm', REALM), ('username', username),
+        ('call-id', call_id), ('from-tag', from_tag), ('to-tag', to_tag),
+        ('cseq', cseq), ('contact', contact), ('option-tag', LATE_OFFER_TAG),
+        ('nonce', nonce), ('nc-invite', nc_inv), ('cnonce-invite', cnonce_inv),
+        ('response-invite', response_invite),
+        ('server-pubkey', spk), ('client-pubkey', cpk),
+        ('offer-hash', hashlib.sha256(offer).digest()),
+        ('offer-proof', bytes(offer_proof)),
+        ('answer-hash', hashlib.sha256(answer).digest()),
+    ])
+
+
+def _late_hkdf_keys():
+    z = RFC7748_K
+    salt = transcript(_LABELS['lo_hkdf_salt'], [('nonce', NONCE),
+                                                ('nc-invite', NC),
+                                                ('cnonce-invite', CNONCE)])
+
+    def info(label):
+        return transcript(label, [
+            ('algorithm', ALG_HKDF), ('username', 'alice'), ('realm', REALM),
+            ('server-pubkey', RFC7748_B_PK), ('client-pubkey', RFC7748_A_PK)])
+    return (hkdf_sha256(z, salt, info(_LABELS['lo_hkdf_srv_info']), 32),
+            hkdf_sha256(z, salt, info(_LABELS['lo_hkdf_cli_info']), 32),
+            salt.hex())
+
+
+def _late_hmac_keys():
+    z = RFC7748_K
+    salt = transcript(_LABELS['lo_hmac_salt'], [('nonce', NONCE),
+                                                ('nc-invite', NC),
+                                                ('cnonce-invite', CNONCE)])
+
+    def info(label):
+        return transcript(label, [
+            ('algorithm', ALG_HMAC), ('username', 'alice'), ('realm', REALM),
+            ('server-pubkey', RFC7748_B_PK), ('client-pubkey', RFC7748_A_PK)])
+    return (hkdf_sha256(z, salt, info(_LABELS['lo_hmac_srv_info']), 32),
+            hkdf_sha256(z, salt, info(_LABELS['lo_hmac_cli_info']), 32),
+            salt.hex())
+
+
+def compute_late_offer_hkdf(response_invite):
+    """X25519-HKDF-SHA256: HKDF-derived role-separated keys; the
+    Offer-Proof and Answer-Proof are HMAC-SHA256 over T_srv / T_cli."""
+    k_srv, k_cli, salt_hex = _late_hkdf_keys()
+    t_srv = late_offer_t_srv(ALG_HKDF, response_invite)
+    srv = _hmac.new(k_srv, t_srv, hashlib.sha256).digest()
+    t_cli = late_offer_t_cli(ALG_HKDF, response_invite, srv)
+    cli = _hmac.new(k_cli, t_cli, hashlib.sha256).digest()
+    return {'salt': salt_hex, 'K_srv': k_srv.hex(), 'K_cli': k_cli.hex(),
+            'server': {'transcript': t_srv.hex(), 'key': k_srv.hex(),
+                       'proof': srv.hex(), 'proof_b64url': b64u(srv)},
+            'client': {'transcript': t_cli.hex(), 'key': k_cli.hex(),
+                       'proof': cli.hex(), 'proof_b64url': b64u(cli)}}
+
+
+def compute_late_offer_hmac(response_invite):
+    """X25519-HMAC-SHA256: HKDF-derived role-separated keys; the
+    Offer-Proof and Answer-Proof are HMAC-SHA256 over T_srv / T_cli."""
+    k_srv, k_cli, salt_hex = _late_hmac_keys()
+    t_srv = late_offer_t_srv(ALG_HMAC, response_invite)
+    srv = _hmac.new(k_srv, t_srv, hashlib.sha256).digest()
+    t_cli = late_offer_t_cli(ALG_HMAC, response_invite, srv)
+    cli = _hmac.new(k_cli, t_cli, hashlib.sha256).digest()
+    return {'salt': salt_hex, 'K_srv': k_srv.hex(), 'K_cli': k_cli.hex(),
+            'server': {'transcript': t_srv.hex(), 'key': k_srv.hex(),
+                       'proof': srv.hex(), 'proof_b64url': b64u(srv)},
+            'client': {'transcript': t_cli.hex(), 'key': k_cli.hex(),
+                       'proof': cli.hex(), 'proof_b64url': b64u(cli)}}
+
+
+def compute_late_offer_r25519(response_invite):
+    """R25519-SCHNORR-SHA256: fresh role-separated Schnorr proofs with
+    independent challenge labels and fresh nonces (r=37 server, r=31
+    client)."""
+    out = {}
+    x_s = int.from_bytes(SS, 'little')
+    r_s = int.from_bytes(R_LATE_SRV, 'little')
+    t_srv = late_offer_t_srv(ALG_R25519, response_invite)
+    R_s = _encode(_mul(r_s))
+    ct_s = transcript(_LABELS['lo_r_srv_c'], [('T_srv', t_srv), ('R_s', R_s)])
+    c_s = _reduce_hash(hashlib.sha256(ct_s).digest())
+    s_s = (r_s + c_s * x_s) % L
+    srv = R_s + le32(s_s)
+    out['server'] = {'commitment_scalar': r_s, 'transcript': t_srv.hex(),
+                     'challenge_transcript': ct_s.hex(), 'R_s': R_s.hex(),
+                     'c_s': '%x' % c_s, 's_s': '%x' % s_s,
+                     'proof': srv.hex(), 'proof_b64url': b64u(srv)}
+    x_c = int.from_bytes(CS, 'little')
+    r_c = int.from_bytes(R_LATE_CLI, 'little')
+    t_cli = late_offer_t_cli(ALG_R25519, response_invite, srv)
+    R_c = _encode(_mul(r_c))
+    ct_c = transcript(_LABELS['lo_r_cli_c'], [('T_cli', t_cli), ('R_c', R_c)])
+    c_c = _reduce_hash(hashlib.sha256(ct_c).digest())
+    s_c = (r_c + c_c * x_c) % L
+    cli = R_c + le32(s_c)
+    out['client'] = {'commitment_scalar': r_c, 'transcript': t_cli.hex(),
+                     'challenge_transcript': ct_c.hex(), 'R_c': R_c.hex(),
+                     'c_c': '%x' % c_c, 's_c': '%x' % s_c,
+                     'proof': cli.hex(), 'proof_b64url': b64u(cli)}
+    return out
+
+
+def verify_late_offer_mac(proof, key, t):
+    """Client/server check of an X25519 Offer-Proof/Answer-Proof
+    (HMAC-SHA256 under the role key, constant-time compare)."""
+    try:
+        got = bytes(proof)
+    except Exception:
+        return False
+    return _hmac.compare_digest(got, _hmac.new(key, t, hashlib.sha256).digest())
+
+
+def verify_late_offer_r25519(proof_b64, t, pub, label_c, t_name, r_name):
+    """Schnorr verification under public key pub for transcript t with
+    challenge label label_c.  Rejection rules mirror section 9.4:
+    64 octets, canonical encodings, s < L."""
+    try:
+        raw = b64u_dec(proof_b64)
+    except Exception:
+        return False
+    if len(raw) != 64:
+        return False
+    R, s_enc = raw[:32], raw[32:]
+    if r25519_point(R) is None:
+        return False
+    s = int.from_bytes(s_enc, 'little')
+    if s >= L:
+        return False
+    c = _reduce_hash(hashlib.sha256(transcript(
+        label_c, [(t_name, t), (r_name, R)])).digest())
+    lhs = _encode(_mul(s))
+    rhs = _encode(_add_pt(r25519_point(R), _mul(c, r25519_point(pub))))
+    return lhs == rhs
+
+
+def build_late_offer():
+    """Fixed, deterministic vectors for the proposed late-offer extension:
+    the offerless-INVITE authentication (qop=auth-int over the empty body),
+    the server Offer-Proof, the client Answer-Proof, and the rejection
+    (negative) vectors including tampered offer, bad/missing/reflected
+    server proofs, and the downgrade flow."""
+    invite = {
+        ALG_HKDF: compute_hkdf(RFC7748_K, RFC7748_A_PK, RFC7748_B_PK, 'alice',
+                               REALM, METHOD, URI, 'auth-int', b'', NONCE, NC,
+                               CNONCE),
+        ALG_HMAC: compute_hmac(RFC7748_K, RFC7748_A_PK, RFC7748_B_PK, 'alice',
+                               REALM, METHOD, URI, 'auth-int', b'', NONCE, NC,
+                               CNONCE),
+        ALG_R25519: compute_r25519_uac_proof(CS, R_LATE_INVITE, 'alice', REALM,
+                                             NONCE, NC, CNONCE, 'auth-int',
+                                             METHOD, URI, b'', A_S),
+    }
+    invite_resp = {
+        ALG_HKDF: invite[ALG_HKDF]['response'],
+        ALG_HMAC: invite[ALG_HMAC]['response'],
+        ALG_R25519: invite[ALG_R25519]['response_b64url'],
+    }
+    proofs = {
+        ALG_HKDF: compute_late_offer_hkdf(invite_resp[ALG_HKDF]),
+        ALG_HMAC: compute_late_offer_hmac(invite_resp[ALG_HMAC]),
+        ALG_R25519: compute_late_offer_r25519(invite_resp[ALG_R25519]),
+    }
+
+    # --- Verification oracles (client side: Offer-Proof, server side:
+    # --- Answer-Proof) parameterized by transcript overrides.
+    def srv_t(alg, **kw):
+        return late_offer_t_srv(alg, invite_resp[alg], **kw)
+
+    def cli_t(alg, proof, **kw):
+        # proof: base64url of the raw server proof octets (as transmitted in
+        # Offer-Proof); commit to the verified server proof.
+        return late_offer_t_cli(alg, invite_resp[alg], b64u_dec(proof), **kw)
+
+    def srv_verify(alg, proof_b64, **kw):
+        if alg == ALG_R25519:
+            return verify_late_offer_r25519(
+                proof_b64, srv_t(alg, **kw), A_S, _LABELS['lo_r_srv_c'],
+                'T_srv', 'R_s')
+        return verify_late_offer_mac(b64u_dec(proof_b64),
+                                     bytes.fromhex(proofs[alg]['K_srv']),
+                                     srv_t(alg, **kw))
+
+    def cli_verify(alg, proof_b64, **kw):
+        if alg == ALG_R25519:
+            return verify_late_offer_r25519(
+                proof_b64, cli_t(alg, proofs[alg]['server']['proof_b64url'], **kw),
+                A_C, _LABELS['lo_r_cli_c'], 'T_cli', 'R_c')
+        return verify_late_offer_mac(
+            b64u_dec(proof_b64), bytes.fromhex(proofs[alg]['K_cli']),
+            cli_t(alg, proofs[alg]['server']['proof_b64url'], **kw))
+
+    negative = []
+
+    def add(alg, side, name, mutation, verifies):
+        negative.append({'algorithm': alg, 'side': side, 'name': name,
+                         'mutation': mutation, 'expected': 'reject',
+                         'verifies': verifies})
+
+    for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519):
+        p = proofs[alg]
+        # Client-side: Offer-Proof verification.
+        add(alg, 'client', 'tampered-offer',
+            'one octet of the exact 2xx offer differs',
+            srv_verify(alg, p['server']['proof_b64url'],
+                       offer=LATE['offer'] + b'0'))
+        add(alg, 'client', 'bad-server-proof',
+            'Offer-Proof is all-zero (invalid MAC / invalid proof)',
+            srv_verify(alg, b64u(b'\x00' * (64 if alg == ALG_R25519 else 32))))
+        add(alg, 'client', 'reflected-client-proof',
+            'the client Answer-Proof is reflected back as Offer-Proof',
+            srv_verify(alg, p['client']['proof_b64url']))
+        add(alg, 'client', 'reflected-foreign-server-proof',
+            'server proof from another dialog (different Call-ID) is '
+            'reflected into this 2xx',
+            srv_verify(alg, p['server']['proof_b64url'],
+                       call_id='other-call-id@example.org'))
+        add(alg, 'client', 'mutated-contact',
+            'the 2xx Contact URI in the transcript differs',
+            srv_verify(alg, p['server']['proof_b64url'],
+                       contact='sip:evil@attacker.example:5061'))
+        # Server-side: Answer-Proof verification.
+        add(alg, 'server', 'tampered-answer',
+            'one octet of the exact ACK answer differs',
+            cli_verify(alg, p['client']['proof_b64url'],
+                       answer=LATE['answer'] + b'0'))
+        add(alg, 'server', 'reflected-invite-proof',
+            'the INVITE response/proof is reflected as Answer-Proof',
+            cli_verify(alg, invite_resp[alg] if alg != ALG_R25519
+                       else b64u(b64u_dec(invite_resp[alg]))))
+        add(alg, 'server', 'reflected-foreign-answer-proof',
+            'client proof from another dialog (different Call-ID) is '
+            'reflected into this ACK',
+            cli_verify(alg, p['client']['proof_b64url'],
+                       call_id='other-call-id@example.org'))
+    # Missing Offer-Proof: the extension is in effect (option tag echoed),
+    # so the 2xx without an Offer-Proof MUST be rejected (no silent
+    # downgrade).
+    for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519):
+        negative.append({'algorithm': alg, 'side': 'client',
+                         'name': 'missing-server-proof',
+                         'mutation': '2xx echoes the option tag but carries '
+                                     'no Offer-Proof header',
+                         'expected': 'reject', 'verifies': None})
+
+    return {
+        'note': ('Proposed opt-in extension (draft section 13); test vectors '
+                 'only.  Not part of the baseline algorithms and not yet '
+                 'subject to cryptographic review, implementation, or IETF '
+                 'registration.'),
+        'option_tag': LATE_OFFER_TAG,
+        'headers': {
+            'Offer-Proof': 'UAS -> UAC, in the 2xx carrying the SDP late offer; '
+                           'unpadded base64url of the raw server proof octets',
+            'Answer-Proof': 'UAC -> UAS, in the dialog ACK carrying the SDP '
+                            'answer; unpadded base64url of the raw client '
+                            'proof octets',
+        },
+        'context': {
+            'ack_cseq': LATE['ack_cseq'], 'contact': LATE['contact'],
+            'call_id': SIP['call_id'], 'from_tag': SIP['from_tag'],
+            'to_tag': SIP['tag_200'],
+            'offer': {'hex': LATE['offer'].hex(), 'len': len(LATE['offer']),
+                      'sha256': hashlib.sha256(LATE['offer']).hexdigest()},
+            'answer': {'hex': LATE['answer'].hex(), 'len': len(LATE['answer']),
+                       'sha256': hashlib.sha256(LATE['answer']).hexdigest()},
+            'invite': {'nc': NC, 'cnonce': CNONCE, 'qop': 'auth-int',
+                       'body': {'hex': '', 'len': 0,
+                                'sha256': hashlib.sha256(b'').hexdigest()}},
+        },
+        'algorithms': {alg: {'invite_auth': invite[alg],
+                             'server_proof': proofs[alg]['server'],
+                             'client_proof': proofs[alg]['client']}
+                       for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519)},
+        'negative_vectors': negative,
+    }
+
 
 # ===========================================================================
 # RFC vector self-checks (validate the embedded group references)
@@ -620,6 +967,19 @@ def selftest(verbose=True):
         s_ok, s_problems = check_sip_transaction(m['transaction'])
         for p in s_problems:
             problems.append('%s: %s' % (algo_key, p))
+    # Proposed late-offer extension (draft section 13): message structure
+    # (full flow + downgrade), client- and server-side verification, and the
+    # rejection vectors.
+    for algo_key, m in build_late_offer_messages().items():
+        s_ok, s_problems = check_late_offer_transaction(m['transaction'])
+        for p in s_problems:
+            problems.append('late-offer %s: %s' % (algo_key, p))
+        d_ok, d_problems = check_downgrade_transaction(m['downgrade'])
+        for p in d_problems:
+            problems.append('late-offer %s downgrade: %s' % (algo_key, p))
+    c_ok, c_problems = check_late_offer_crypto()
+    for p in c_problems:
+        problems.append('late-offer: %s' % p)
 
     if verbose:
         if problems:
@@ -627,7 +987,8 @@ def selftest(verbose=True):
                 print('SELFTEST FAIL:', p, file=sys.stderr)
         else:
             print('selftest: RFC7748, RFC9496 A.1/A.2, pinned B2BUA vectors, '
-                  'SIP message structure, and nonce uniqueness all pass.')
+                  'SIP message structure, late-offer vectors, and nonce '
+                  'uniqueness all pass.')
     return not problems
 
 
@@ -909,7 +1270,7 @@ def build_r25519_messages(server_pubkey_b64, server_response_b64,
 
 def build_messages():
     """Return {algorithm_key: {'transaction': {label: text}, 'alt': header}}
-    for section 13."""
+    for section 14."""
     v = build_vectors()
     hk = {c['name']: c for c in v[ALG_HKDF]['vectors']}
     hm = {c['name']: c for c in v[ALG_HMAC]['vectors']}
@@ -928,6 +1289,164 @@ def build_messages():
 
 
 # ===========================================================================
+# Proposed late-offer extension: SIP transactions (draft section 13.9).
+# ===========================================================================
+def _late_offerless_invite(branch, cseq, auth_params):
+    """Offerless INVITE: no body (Content-Length: 0), Supported option tag,
+    optional (pre-challenge or full) Authorization."""
+    lines = [
+        'INVITE %s SIP/2.0' % SIP['target'],
+        'Via: SIP/2.0/TLS %s;branch=%s' % (SIP['via_host'], branch),
+        'Max-Forwards: %d' % SIP['max_forwards'],
+        'From: "%s" <%s>;tag=%s' % (SIP['from_disp'], SIP['from_uri'], SIP['from_tag']),
+        'To: <%s>' % SIP['to_uri'],
+        'Call-ID: %s' % SIP['call_id'],
+        'CSeq: %d INVITE' % cseq,
+        'Contact: <%s>' % SIP['contact'],
+        'Supported: %s' % LATE_OFFER_TAG,
+    ]
+    if auth_params is not None:
+        lines.extend(folded_header('Authorization', 'Digest', auth_params).splitlines())
+    lines.append('Content-Length: 0')
+    return _join(lines)
+
+
+def _late_200(offer, offer_proof_b64):
+    """200 OK carrying the SDP late offer, the accepted option tag, and the
+    server Offer-Proof."""
+    lines = [
+        'SIP/2.0 200 OK',
+        'Via: SIP/2.0/TLS %s;branch=%s' % (SIP['via_host'], SIP['branch1']),
+        'Max-Forwards: %d' % (SIP['max_forwards'] - 1),
+        'From: "%s" <%s>;tag=%s' % (SIP['from_disp'], SIP['from_uri'], SIP['from_tag']),
+        'To: <%s>;tag=%s' % (SIP['to_uri'], SIP['tag_200']),
+        'Call-ID: %s' % SIP['call_id'],
+        'CSeq: %d INVITE' % SIP['cseq1'],
+        'Contact: <%s>' % SIP['target_contact'],
+        'Supported: %s' % LATE_OFFER_TAG,
+        'Offer-Proof: "%s"' % offer_proof_b64,
+        'Content-Type: application/sdp',
+        'Content-Length: %d' % len(offer),
+    ]
+    return _join(lines, offer)
+
+
+def _late_downgrade_200(offer):
+    """200 OK carrying the SDP late offer WITHOUT the option tag or any
+    proof (downgrade to the baseline RFC 3261 late offer)."""
+    lines = [
+        'SIP/2.0 200 OK',
+        'Via: SIP/2.0/TLS %s;branch=%s' % (SIP['via_host'], SIP['branch1']),
+        'Max-Forwards: %d' % (SIP['max_forwards'] - 1),
+        'From: "%s" <%s>;tag=%s' % (SIP['from_disp'], SIP['from_uri'], SIP['from_tag']),
+        'To: <%s>;tag=%s' % (SIP['to_uri'], SIP['tag_200']),
+        'Call-ID: %s' % SIP['call_id'],
+        'CSeq: %d INVITE' % SIP['cseq1'],
+        'Contact: <%s>' % SIP['target_contact'],
+        'Content-Type: application/sdp',
+        'Content-Length: %d' % len(offer),
+    ]
+    return _join(lines, offer)
+
+
+def _late_answer_ack(answer, answer_proof_b64):
+    """Dialog ACK carrying the SDP answer and the client Answer-Proof
+    (separate continuation field; no Authorization, no copied credentials).
+    Fresh branch, 2xx To tag, the INVITE numeric CSeq, target is the 2xx
+    Contact."""
+    lines = [
+        'ACK %s SIP/2.0' % LATE['contact'],
+        'Via: SIP/2.0/TLS %s;branch=%s' % (SIP['via_host'], SIP['branch2']),
+        'Max-Forwards: %d' % SIP['max_forwards'],
+        'From: "%s" <%s>;tag=%s' % (SIP['from_disp'], SIP['from_uri'], SIP['from_tag']),
+        'To: <%s>;tag=%s' % (SIP['to_uri'], SIP['tag_200']),
+        'Call-ID: %s' % SIP['call_id'],
+        'CSeq: %d ACK' % SIP['cseq1'],
+        'Answer-Proof: "%s"' % answer_proof_b64,
+        'Content-Type: application/sdp',
+        'Content-Length: %d' % len(answer),
+    ]
+    return _join(lines, answer)
+
+
+def _late_plain_ack(answer):
+    """Baseline RFC 3261 13.2.2.4 dialog ACK for a 2xx SDP offer: new
+    branch, 2xx To tag, INVITE numeric CSeq, SDP answer body, no
+    Authorization, no proof headers."""
+    lines = [
+        'ACK %s SIP/2.0' % LATE['contact'],
+        'Via: SIP/2.0/TLS %s;branch=%s' % (SIP['via_host'], SIP['branch2']),
+        'Max-Forwards: %d' % SIP['max_forwards'],
+        'From: "%s" <%s>;tag=%s' % (SIP['from_disp'], SIP['from_uri'], SIP['from_tag']),
+        'To: <%s>;tag=%s' % (SIP['to_uri'], SIP['tag_200']),
+        'Call-ID: %s' % SIP['call_id'],
+        'CSeq: %d ACK' % SIP['cseq1'],
+        'Content-Type: application/sdp',
+        'Content-Length: %d' % len(answer),
+    ]
+    return _join(lines, answer)
+
+
+def build_late_offer_messages():
+    """Return {algorithm_key: {'transaction': {...}, 'downgrade': {...}}}
+    for the proposed late-offer extension (draft section 13.9)."""
+    lo = build_late_offer()
+    v = build_vectors()
+    out = {}
+    for alg in (ALG_HKDF, ALG_HMAC):
+        spk = b64u(RFC7748_B_PK)
+        cpk = b64u(RFC7748_A_PK)
+        www = _challenge_param_list(alg, spk)
+        auth = _response_param_list(alg, cpk,
+                                    lo['algorithms'][alg]['invite_auth']['response'],
+                                    'auth-int', username='alice')
+        txn = {
+            'inv': _late_offerless_invite(SIP['branch0'], SIP['cseq0'], None),
+            '401': _response('401 Unauthorized', SIP['branch0'], SIP['cseq0'],
+                             'INVITE', SIP['tag_401'], www_auth=www),
+            'ack401': _ack(SIP['branch0'], SIP['cseq0'], SIP['tag_401'],
+                           SIP['target']),
+            'reinv': _late_offerless_invite(SIP['branch1'], SIP['cseq1'], auth),
+            '200': _late_200(LATE['offer'],
+                             lo['algorithms'][alg]['server_proof']['proof_b64url']),
+            'ack200': _late_answer_ack(LATE['answer'],
+                                       lo['algorithms'][alg]['client_proof']['proof_b64url']),
+        }
+        out[alg] = {'transaction': txn, 'downgrade': {
+            'reinv': txn['reinv'],
+            '200': _late_downgrade_200(LATE['offer']),
+            'ack200': _late_plain_ack(LATE['answer']),
+        }}
+    alg = ALG_R25519
+    spk = b64u(A_S)
+    cpk = b64u(A_C)
+    www = _challenge_param_list(alg, spk,
+                                v[ALG_R25519]['server_proof']['server_response_b64url'])
+    pre = ['algorithm=' + ALG_R25519, 'client-challenge="%s"' % b64u(CC)]
+    auth = _response_param_list(alg, cpk,
+                                lo['algorithms'][alg]['invite_auth']['response_b64url'],
+                                'auth-int', username='alice')
+    txn = {
+        'inv': _late_offerless_invite(SIP['branch0'], SIP['cseq0'], pre),
+        '401': _response('401 Unauthorized', SIP['branch0'], SIP['cseq0'],
+                         'INVITE', SIP['tag_401'], www_auth=www),
+        'ack401': _ack(SIP['branch0'], SIP['cseq0'], SIP['tag_401'],
+                       SIP['target']),
+        'reinv': _late_offerless_invite(SIP['branch1'], SIP['cseq1'], auth),
+        '200': _late_200(LATE['offer'],
+                         lo['algorithms'][alg]['server_proof']['proof_b64url']),
+        'ack200': _late_answer_ack(LATE['answer'],
+                                   lo['algorithms'][alg]['client_proof']['proof_b64url']),
+    }
+    out[alg] = {'transaction': txn, 'downgrade': {
+        'reinv': txn['reinv'],
+        '200': _late_downgrade_200(LATE['offer']),
+        'ack200': _late_plain_ack(LATE['answer']),
+    }}
+    return out
+
+
+# ===========================================================================
 # Structural assertions (SIP message flow + Schnorr nonce uniqueness).
 # ===========================================================================
 def _parse_sip(msg):
@@ -938,6 +1457,7 @@ def _parse_sip(msg):
             'request_target': None, 'status': None, 'branch': None,
             'cseq_num': None, 'cseq_method': None, 'to_tag': None,
             'www_auth': False, 'authorization': False, 'contact': None,
+            'supported': None, 'offer_proof': None, 'answer_proof': None,
             'content_length': None, 'body': body, 'max_forwards': None}
     start = info['start_line']
     if start.startswith('SIP/2.0'):
@@ -966,6 +1486,12 @@ def _parse_sip(msg):
             info['www_auth'] = True
         elif k == 'authorization':
             info['authorization'] = True
+        elif k == 'supported':
+            info['supported'] = v
+        elif k == 'offer-proof':
+            info['offer_proof'] = v.strip('"')
+        elif k == 'answer-proof':
+            info['answer_proof'] = v.strip('"')
         elif k == 'contact':
             info['contact'] = v.strip('<>')
         elif k == 'content-length':
@@ -1027,6 +1553,136 @@ def check_sip_transaction(txn):
     return (not problems), problems
 
 
+def check_late_offer_transaction(txn):
+    """Structural assertions for the proposed late-offer flow (draft
+    section 13).  Returns (ok, problems)."""
+    order = ('inv', '401', 'ack401', 'reinv', '200', 'ack200')
+    if any(l not in txn for l in order):
+        return False, ['late-offer transaction missing one of %s' % (order,)]
+    inv, r401, a401, rein, r200, ackd = [_parse_sip(txn[l]) for l in order]
+    problems = []
+    if not (inv['method'] == 'INVITE' and inv['cseq_num'] == SIP['cseq0']
+            and inv['branch'] == SIP['branch0'] and inv['to_tag'] is None
+            and not inv['body'] and LATE_OFFER_TAG in (inv['supported'] or '')):
+        problems.append('inv: offerless INVITE must have CSeq=%d, branch=%s, no To tag, NO body, and Supported: %s'
+                        % (SIP['cseq0'], SIP['branch0'], LATE_OFFER_TAG))
+    if not (r401['status'] == '401' and r401['branch'] == inv['branch']
+            and r401['cseq_num'] == inv['cseq_num'] and r401['cseq_method'] == 'INVITE'
+            and r401['www_auth'] and r401['to_tag'] is not None):
+        problems.append('401: must echo the INVITE Via/CSeq and carry WWW-Authenticate + To tag')
+    if not (a401['method'] == 'ACK' and a401['branch'] == SIP['branch0']
+            and a401['cseq_num'] == SIP['cseq0'] and a401['cseq_method'] == 'ACK'
+            and a401['to_tag'] == r401['to_tag']
+            and a401['request_target'] == SIP['target']):
+        problems.append('ack401: non-2xx ACK must use the original branch, original numeric CSeq, the 401 To tag')
+    if not (rein['method'] == 'INVITE' and rein['branch'] == SIP['branch1']
+            and rein['branch'] != inv['branch']
+            and rein['cseq_num'] == SIP['cseq0'] + 1 and rein['cseq_method'] == 'INVITE'
+            and rein['to_tag'] is None and rein['authorization']
+            and not rein['body']
+            and LATE_OFFER_TAG in (rein['supported'] or '')):
+        problems.append('reinv: authenticated INVITE must be offerless (NO body), use a fresh branch, CSeq+1, Authorization, and the option tag')
+    if not (r200['status'] == '200' and r200['branch'] == rein['branch']
+            and r200['cseq_num'] == rein['cseq_num'] and r200['cseq_method'] == 'INVITE'
+            and r200['to_tag'] is not None and r200['contact'] is not None
+            and r200['body']
+            and LATE_OFFER_TAG in (r200['supported'] or '')
+            and r200['offer_proof'] is not None):
+        problems.append('200: must carry the SDP late offer, a To tag, a Contact, Supported: %s, and Offer-Proof' % LATE_OFFER_TAG)
+    if r200.get('contact') != SIP['target_contact']:
+        problems.append('200: Contact must be %s' % SIP['target_contact'])
+    if not (ackd['method'] == 'ACK' and ackd['branch'] == SIP['branch2']
+            and ackd['branch'] != rein['branch']
+            and ackd['cseq_num'] == rein['cseq_num'] and ackd['cseq_method'] == 'ACK'
+            and ackd['to_tag'] == r200['to_tag']
+            and ackd['request_target'] == SIP['target_contact']
+            and ackd['answer_proof'] is not None
+            and not ackd['authorization'] and ackd['body']):
+        problems.append('ack200: dialog ACK must use a NEW branch, the 2xx To tag, target the 2xx Contact, and carry Answer-Proof (no Authorization) + the SDP answer')
+    for name, m in zip(order, (inv, r401, a401, rein, r200, ackd)):
+        if m['content_length'] is not None and m['content_length'] != len(m['body']):
+            problems.append('%s: Content-Length %s != body length %d'
+                            % (name, m['content_length'], len(m['body'])))
+    return (not problems), problems
+
+
+def check_late_offer_crypto():
+    """Client- and server-side verification tests for the proposed
+    late-offer extension (draft section 13): positive Offer-Proof and
+    Answer-Proof verification, plus every rejection vector.  Returns
+    (ok, problems)."""
+    lo = build_late_offer()
+    problems = []
+    for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519):
+        p = lo['algorithms'][alg]
+        sp, cp = p['server_proof'], p['client_proof']
+        # Positive (client side): the 2xx Offer-Proof must verify over the
+        # exact offer and the accepted INVITE context.
+        if alg == ALG_R25519:
+            srv_ok = verify_late_offer_r25519(
+                sp['proof_b64url'], bytes.fromhex(sp['transcript']), A_S,
+                _LABELS['lo_r_srv_c'], 'T_srv', 'R_s')
+            cli_ok = verify_late_offer_r25519(
+                cp['proof_b64url'], bytes.fromhex(cp['transcript']), A_C,
+                _LABELS['lo_r_cli_c'], 'T_cli', 'R_c')
+        else:
+            srv_ok = verify_late_offer_mac(bytes.fromhex(sp['proof']),
+                                           bytes.fromhex(sp['key']),
+                                           bytes.fromhex(sp['transcript']))
+            cli_ok = verify_late_offer_mac(bytes.fromhex(cp['proof']),
+                                           bytes.fromhex(cp['key']),
+                                           bytes.fromhex(cp['transcript']))
+        if not srv_ok:
+            problems.append('%s: client-side verification of the Offer-Proof '
+                            'fails (positive)' % alg)
+        if not cli_ok:
+            problems.append('%s: server-side verification of the Answer-Proof '
+                            'fails (positive)' % alg)
+    for neg in lo['negative_vectors']:
+        if neg['verifies']:
+            problems.append('%s %s-side negative %s: a proof verifies that must not'
+                            % (neg['algorithm'], neg['side'], neg['name']))
+    return (not problems), problems
+
+
+def check_downgrade_transaction(txn):
+    """Structural assertions for the downgrade flow (2xx without the option
+    tag): the baseline RFC 3261 late offer with a plain dialog ACK carrying
+    the SDP answer and NO proof headers and NO Authorization.  Returns
+    (ok, problems)."""
+    order = ('reinv', '200', 'ack200')
+    if any(l not in txn for l in order):
+        return False, ['downgrade transaction missing one of %s' % (order,)]
+    rein, r200, ackd = [_parse_sip(txn[l]) for l in order]
+    problems = []
+    if not (rein['method'] == 'INVITE' and rein['branch'] == SIP['branch1']
+            and rein['cseq_num'] == SIP['cseq0'] + 1 and rein['authorization']
+            and not rein['body']
+            and LATE_OFFER_TAG in (rein['supported'] or '')):
+        problems.append('reinv: offerless authenticated INVITE with the option tag')
+    if not (r200['status'] == '200' and r200['branch'] == rein['branch']
+            and r200['cseq_num'] == rein['cseq_num'] and r200['to_tag'] is not None
+            and r200['body']
+            and r200['supported'] is None
+            and r200['offer_proof'] is None):
+        problems.append('200: downgrade 2xx must carry the SDP offer and NO option tag and NO Offer-Proof')
+    if r200.get('contact') != SIP['target_contact']:
+        problems.append('200: Contact must be %s' % SIP['target_contact'])
+    if not (ackd['method'] == 'ACK' and ackd['branch'] == SIP['branch2']
+            and ackd['cseq_num'] == rein['cseq_num'] and ackd['cseq_method'] == 'ACK'
+            and ackd['to_tag'] == r200['to_tag']
+            and ackd['request_target'] == SIP['target_contact']
+            and ackd['body']
+            and not ackd['authorization']
+            and ackd['answer_proof'] is None):
+        problems.append('ack200: downgrade ACK must be the plain RFC 3261 13.2.2.4 dialog ACK (SDP answer, no Authorization, no Answer-Proof)')
+    for name, m in zip(order, (rein, r200, ackd)):
+        if m['content_length'] is not None and m['content_length'] != len(m['body']):
+            problems.append('%s: Content-Length %s != body length %d'
+                            % (name, m['content_length'], len(m['body'])))
+    return (not problems), problems
+
+
 def check_nonce_uniqueness():
     """No two distinct transcripts signed with the same long-term key may
     reuse a nonce (a Schnorr nonce reuse leaks the secret).  Returns
@@ -1035,7 +1691,21 @@ def check_nonce_uniqueness():
     r2 = v[ALG_R25519]
     problems = []
     client = [(vv['T_uac'], int(vv['commitment_scalar'])) for vv in r2['vectors']]
-    for key_name, proofs in [('client (UAC)', client)]:
+    # The proposed late-offer extension adds two more proofs under the same
+    # client key (offerless-INVITE proof and Answer-Proof).
+    lo = build_late_offer()['algorithms'][ALG_R25519]
+    client.append((lo['invite_auth']['T_uac'],
+                   int(lo['invite_auth']['commitment_scalar'])))
+    client.append((lo['client_proof']['transcript'],
+                   int(lo['client_proof']['commitment_scalar'])))
+    # The server key signs the baseline challenge and the late-offer
+    # Offer-Proof; both nonces must be unique under it as well.
+    server = [(r2['server_proof']['T_srv_chal'],
+               int(r2['server_proof']['commitment_scalar']))]
+    server.append((lo['server_proof']['transcript'],
+                   int(lo['server_proof']['commitment_scalar'])))
+    for key_name, proofs in [('client (UAC)', client),
+                             ('server (UAS)', server)]:
         transcripts = [t for t, _ in proofs]
         nonces = [n for _, n in proofs]
         if len(set(transcripts)) != len(transcripts):
@@ -1105,7 +1775,7 @@ def build_artwork():
     r2 = msgs[ALG_R25519]['transaction']
     spk_hkdf = b64u(RFC7748_B_PK)
     cpk_hkdf = b64u(RFC7748_A_PK)
-    return {
+    art = {
         'x25519-hkdf-challenge': [
             header_display('WWW-Authenticate', 'Digest',
                            _challenge_param_list(ALG_HKDF, spk_hkdf))],
@@ -1133,6 +1803,18 @@ def build_artwork():
         'server-challenge-request': [r2['inv']],
         'ristretto-challenge': [r2['401']],
     }
+    # Proposed late-offer extension: one full transaction per algorithm
+    # plus one downgrade flow.
+    late = build_late_offer_messages()
+    for alg, anchor in ((ALG_HKDF, 'late-offer-example-hkdf'),
+                        (ALG_HMAC, 'late-offer-example-hmac'),
+                        (ALG_R25519, 'late-offer-example-r25519')):
+        t = late[alg]['transaction']
+        art[anchor] = [t['inv'], t['401'], t['ack401'],
+                       t['reinv'], t['200'], t['ack200']]
+    d = late[ALG_HKDF]['downgrade']
+    art['late-offer-example-downgrade'] = [d['reinv'], d['200'], d['ack200']]
+    return art
 
 
 # ===========================================================================
@@ -1407,7 +2089,15 @@ def build_fixtures():
                 'x25519-hkdf-sha256.json': ALG_HKDF,
                 'x25519-hmac-sha256.json': ALG_HMAC,
                 'r25519-schnorr-sha256.json': ALG_R25519,
-                'sip-messages.json': 'section-13 full SIP transactions',
+                'sip-messages.json': 'section-14 full SIP transactions',
+                'late-offer.json': 'proposed late-offer extension vectors (section 13)',
+                'late-offer-sip-messages.json': 'proposed late-offer extension SIP transactions (section 13)',
+            },
+            'late_offer': {
+                'status': ('proposed opt-in extension (draft section 13); '
+                           'test vectors only; no implementation, '
+                           'registration, or cryptographic review is claimed'),
+                'option_tag': LATE_OFFER_TAG,
             },
         },
         'x25519-hkdf-sha256.json': {'algorithm': ALG_HKDF,
@@ -1425,6 +2115,14 @@ def build_fixtures():
                     'transaction': msgs[alg]['transaction'],
                     'alt_no_username_auth': msgs[alg]['alt'],
                 }
+                for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519)
+            },
+        },
+        'late-offer.json': build_late_offer(),
+        'late-offer-sip-messages.json': {
+            'transactions': {
+                alg: {'transaction': build_late_offer_messages()[alg]['transaction'],
+                      'downgrade': build_late_offer_messages()[alg]['downgrade']}
                 for alg in (ALG_HKDF, ALG_HMAC, ALG_R25519)
             },
         },
@@ -1450,8 +2148,10 @@ dependencies, reproducible in CI).  Run:
 - **Commitment (Schnorr nonce) scalars**: fixed, distinct per signing
   transcript: `r=7` (server proof) and `r=11, 13, 17` (the three UAC proofs
   pinned by the B2BUA reference test) plus `r=19, 23` for the clean-SDP
-  coverage vectors.  These are *test fixtures only*; production uses 64
-  random bytes reduced mod L.
+  coverage vectors and `r=29` (offerless-INVITE proof), `r=37` (server
+  Offer-Proof) and `r=31` (client Answer-Proof) for the proposed late-offer
+  extension.  These are *test fixtures only*; production uses 64 random
+  bytes reduced mod L.
 
 ## Files
 
@@ -1462,9 +2162,25 @@ dependencies, reproducible in CI).  Run:
 - `r25519-schnorr-sha256.json` -- the server proof and the UAC proofs, each
   with `T`, `R`, `c`, `s`, `R||s`, the transcripts, and (where the vector is a
   B2BUA reference pin) the pinned hex.
-- `sip-messages.json` -- the complete section-13 SIP transactions
+- `sip-messages.json` -- the complete section-14 SIP transactions
   (INVITE, 401, re-INVITE with a new branch, 200 OK, ACK) with real
   Max-Forwards and exact Content-Length values.
+- `late-offer.json` -- vectors for the PROPOSED late-offer extension
+  (draft section 13): the offerless-INVITE authentication (qop=auth-int over
+  the empty body), the server `Offer-Proof` (`SIP25519-LateOffer-ServerProof-v1`
+  transcript) and the client `Answer-Proof`
+  (`SIP25519-LateOffer-ClientProof-v1` transcript, committing to the verified
+  server proof, the exact offer, and the exact answer), with all
+  intermediates, and the rejection (negative) vectors: tampered offer,
+  bad/missing/reflected server proofs, tampered answer, reflected proofs,
+  and the downgrade flow.  Test vectors only; no implementation,
+  registration, or cryptographic review is claimed.
+- `late-offer-sip-messages.json` -- the complete section-13 worked-flow SIP
+  transactions per algorithm (offerless INVITE, 401, ACK, authenticated
+  offerless re-INVITE, 200 OK with the SDP late offer + Offer-Proof, dialog
+  ACK with the SDP answer + Answer-Proof) plus the downgrade flow (2xx
+  without the option tag, plain RFC 3261 13.2.2.4 dialog ACK with the SDP
+  answer).
 
 ## Independent verification
 
@@ -1624,6 +2340,10 @@ def main(argv=None):
             if 'server_proof' in obj:
                 extra = ' ( + server proof )'
             print('%s: %s%s' % (alg, ', '.join(names), extra))
+        lo = build_late_offer()
+        print('late-offer (proposed, option tag %s): offerless-INVITE auth, '
+              'Offer-Proof/Answer-Proof, %d negative vectors'
+              % (LATE_OFFER_TAG, len(lo['negative_vectors'])))
         return 0
 
     ap.print_help()

@@ -12,6 +12,25 @@ Run `make` on the submission date. It stamps the generated XML with the
 current UTC date, even without a clean build. To reproduce the checked-in
 outputs instead, run `SOURCE_DATE_EPOCH=$(cat SNAPSHOT_EPOCH) make`.
 
+## Revision -02 TODO: post-quantum SIP authentication
+
+Design questions only; the published draft does not specify an ML-DSA mode.
+
+- [ ] Define an ML-DSA-44 key identifier for `Authorization`. Evaluate unpadded
+  base64url of SHA-256 over the entire raw public key (43 characters), or its
+  first 16 digest bytes (22 characters). Do not use a raw public-key prefix.
+  Use the identifier to select a trusted key for the identity and algorithm,
+  not as proof of identity.
+- [ ] Specify a binary body part for the 2,420-byte signature: use it alone
+  when there is no application payload, or alongside SDP in `multipart/mixed`.
+  Omit the 1,312-byte public key when provisioned; if carried in-band, specify
+  how the verifier authenticates its binding to the caller.
+- [ ] Define the signed transcript and test vectors: bind the algorithm, key
+  identifier, challenge, request context, and exact application payload bytes
+  without including the signature itself.
+- [ ] Measure complete REGISTER and INVITE sizes and document transport choices
+  that avoid relying on UDP fragmentation.
+
 # SIP Digest Authentication with X25519 Shared Secrets and Ristretto255 Schnorr Proofs
 
 *Internet-Draft: `draft-sip-digest-auth-x25519-ristretto255-schnorr-02`*
@@ -26,6 +45,12 @@ secret, and one algorithm uses a Fiat-Shamir Schnorr proof over the ristretto255
 The mechanisms defined here preserve the existing SIP Digest challenge and authorization
 header flow while adding Digest parameters that carry public keys and, optionally, an
 authenticated server challenge proof.
+
+The document also proposes an opt-in extension, clearly separated from the baseline: an
+authenticated offerless INVITE with `qop=auth-int`, a 2xx carrying the SDP offer and a
+server `Offer-Proof`, and a dialog ACK carrying the SDP answer and a client
+`Answer-Proof` in separate continuation fields, with no new challenge, no copied
+Authorization, and no round trip.
 
 ## 1. Introduction
 
@@ -58,6 +83,13 @@ The existing SIP Digest parameters, including `realm`, `username`, `nonce`, `uri
 `qop`, `nc`, `cnonce`, and `response`, retain their existing Digest roles. This document
 defines four new Digest parameters: `server-pubkey`, `client-pubkey`,
 `client-challenge`, and `server-response`.
+
+Section 13 additionally proposes an opt-in extension: an authenticated offerless INVITE
+with `qop=auth-int`, a 2xx carrying the SDP offer and a server `Offer-Proof`, and a
+dialog ACK carrying the SDP answer and a client `Answer-Proof` in separate continuation
+fields (no new challenge, no copied Authorization, no round trip). The extension is a
+proposal for the next revision; the baseline behavior above is unchanged unless both
+endpoints opt in.
 
 ## 2. Motivation
 
@@ -653,7 +685,736 @@ cannot make the original proof verify over changed bytes. Hash exactly the frame
 octets, before decoding text, parsing SDP, translating line endings, or serializing a
 parsed message.
 
-## 13. Examples
+## 13. Proposed Extension: Authenticated Offerless INVITE (Late Offer)
+
+This section defines a **proposed** opt-in extension to the mechanisms in the previous
+sections. It is a proposal for the next revision: the baseline behavior specified by the
+rest of this document is unchanged and requires no support for this extension, and no
+deployment is expected to implement it until the proposal is finalized. No
+implementation, IETF registration, or cryptographic review of the extension itself is
+claimed; it uses only the primitives defined by this document (X25519, HKDF-SHA256,
+HMAC-SHA256, SHA-256, and the ristretto255 Schnorr construction).
+
+### 13.1. Status and Baseline Distinction
+
+Baseline (unchanged). The UAC sends an INVITE carrying the SDP offer, with
+authentication per sections 7-12 (including, when needed, the RFC 3261 401 challenge
+round trip). The 200 OK carries the SDP answer. The dialog ACK carries no body and no
+Authorization. Nothing in this section modifies that flow.
+
+Proposed extension. The UAC sends an offerless INVITE: no SDP body, `Content-Length: 0`,
+and a `qop=auth-int` Authorization whose body-hash binds the empty body (section 5). The
+2xx carries the SDP offer together with a server proof (`Offer-Proof`) over the exact
+offer octets, and the dialog ACK carries the SDP answer together with a client proof
+(`Answer-Proof`) that commits to the verified server proof, the exact offer, and the
+exact answer. The proofs are carried in separate continuation fields: the ACK does not
+reuse or copy the INVITE `Authorization`. The media exchange completes in a single
+2xx+ACK exchange: no new challenge and no additional round trip is introduced for the
+answer. If the INVITE is not yet authenticated, the ordinary challenge round trip for
+the INVITE itself still applies exactly as in the baseline; the extension only changes
+what happens after the 2xx.
+
+### 13.2. Opt-in Negotiation, Downgrade, and Required Policy
+
+The extension is enabled by a new SIP option tag, `SIP25519-LATE-OFFER`:
+
+- The UAC **MUST** advertise it in the `Supported` header of the (offerless) INVITE to request the extension.
+- The UAS **MUST NOT** use the extension for an INVITE that does not advertise it.
+- To accept, the UAS **MUST** echo `Supported: SIP25519-LATE-OFFER` in the 2xx that carries the SDP offer, and **MUST** include a valid `Offer-Proof` in that 2xx. The UAS **MUST NOT** echo the tag unless it authenticated the INVITE itself (origin authentication, or a proxy acting as the UAS-side endpoint) and retains the accepted INVITE context defined in section 13.7.
+
+Downgrade. If the 2xx does not carry the option tag, the extension is not in effect: the
+2xx is an ordinary RFC 3261 late offer, and the UAC **MUST** send the dialog ACK with an
+SDP answer as required by RFC 3261 section 13.2.2.4 (unauthenticated by this mechanism).
+This document does not mandate a bodyless fallback ACK for a 2xx carrying an SDP offer.
+No challenge and no extra round trip is sent in this case.
+
+Required policy (no silent bypass). Whether downgrade is acceptable is a local policy
+decision. If a UAC whose policy requires authenticated late media advertised the option
+tag, the UAC **MUST NOT** silently accept unauthenticated media: a 2xx that lacks the
+option tag, or that carries the tag without a valid `Offer-Proof`, is a policy violation
+and MUST be handled as a rejection (section 13.7). A path entity that strips the
+`Supported` tag or the `Offer-Proof` header therefore cannot silently bypass required
+policy; the exchange fails closed (media rejected, dialog torn down) at the cost of call
+establishment. Stripping also destroys availability: **forwarding proxies MUST NOT**
+strip or modify these headers.
+
+### 13.3. Continuation Proof Fields
+
+The extension adds two new SIP header fields. They are separate continuation fields:
+they carry only the proof value, they are not `Authorization`, and they never carry
+copied Digest credentials (no `nc`, no `cnonce`, no `response`). The algorithm and the
+bound context are recovered from the dialog (the accepted INVITE `Authorization`
+selected the algorithm; the transcript below binds the rest).
+
+```text
+Offer-Proof    = "Offer-Proof" HSPACE EQUAL HSPACE b64q
+Answer-Proof   = "Answer-Proof" HSPACE EQUAL HSPACE b64q
+        
+```
+
+`Offer-Proof` is sent by the UAS in the 2xx that carries the SDP late offer;
+`Answer-Proof` is sent by the UAC in the dialog ACK that carries the SDP answer. Both
+values are unpadded base64url (the `b64q` production of section 4) of the raw proof
+octets: 32 octets (an HMAC-SHA256 MAC) for the X25519 algorithms, 64 octets (`R || s`)
+for `R25519-SCHNORR-SHA256`. Each header field appears at most once and only when the
+extension is in effect (the option tag is echoed in the 2xx).
+
+### 13.4. On-Wire Signaling
+
+Offerless INVITE. The INVITE carries no `Content-Type` and `Content-Length: 0`, the
+option tag in `Supported`, and the same `Authorization` (or `Proxy-Authorization`, see
+section 13.8) as the baseline with `qop=auth-int`; the empty entity body is bound by the
+body-hash as defined in section 5.
+
+2xx with late offer and server proof. The 2xx carries a `Contact`, the option tag in
+`Supported`, an `Offer-Proof` header, and the SDP offer as the entity body. The exact
+offer octets (before any re-serialization) are the bytes the UAS binds in the proof and
+the UAC must verify before answering.
+
+Dialog ACK with answer and client proof. The ACK is the RFC 3261 dialog ACK for the 2xx:
+a fresh `branch`, the 2xx To tag, the numeric CSeq of the INVITE, and a request-target
+equal to the 2xx `Contact` URI. In addition it carries `Content-Type: application/sdp`,
+the SDP answer as the entity body, and an `Answer-Proof` header. The ACK carries no
+`Authorization`: the client proof is not a reuse of the INVITE proof and does not copy
+the INVITE Digest credentials; the INVITE `response` is only an input (an anchor) to the
+transcript, and the client key is already established by the authenticated INVITE.
+
+No response to the ACK. This extension defines no response to the ACK. The UAS **MUST
+NOT** send a response to the 2xx dialog ACK, and the UAC **MUST** ignore any response to
+its ACK, as in RFC 3261.
+
+### 13.5. Canonical Transcripts
+
+Both proofs bind the same context through two domain-separated canonical transcripts,
+using the framing of section 5. The server proof transcript binds the exact offer
+octets, the accepted INVITE proof/context, the option selection, the 2xx `Contact` (the
+authenticated contact/target), and the dialog identifiers. The client proof transcript
+additionally commits to the verified server proof (the exact `Offer-Proof` value) and
+the exact answer octets:
+
+```text
+T_srv = Transcript("SIP25519-LateOffer-ServerProof-v1",
+        algorithm, realm, username,
+        call-id, from-tag, to-tag, cseq, contact, option-tag,
+        nonce, nc-invite, cnonce-invite, response-invite,
+        server-pubkey, client-pubkey,
+        offer-hash)
+
+T_cli = Transcript("SIP25519-LateOffer-ClientProof-v1",
+        algorithm, realm, username,
+        call-id, from-tag, to-tag, cseq, contact, option-tag,
+        nonce, nc-invite, cnonce-invite, response-invite,
+        server-pubkey, client-pubkey,
+        offer-hash, offer-proof, answer-hash)
+        
+```
+
+The fields after the label are the literal, case-sensitive field names in transmission
+order. `nc-invite`, `cnonce-invite`, and `response-invite` are the `nc`, `cnonce`, and
+`response` values of the accepted INVITE (the INVITE `response` as transmitted:
+lowercase hexadecimal for the X25519 algorithms, unpadded base64url for
+`R25519-SCHNORR-SHA256`). `call-id`, `from-tag`, `to-tag`, and `cseq` are the Call-ID,
+the From tag, the 2xx To tag, and the numeric CSeq of the INVITE (equal to the ACK CSeq)
+as the transmitted decimal string. `contact` is the 2xx `Contact` URI (equal to the ACK
+request-target). `option-tag` is the literal string `SIP25519-LATE-OFFER` (the option
+selection). `offer-hash` and `answer-hash` are the raw 32-octet SHA-256 digests of the
+exact 2xx offer octets and the exact ACK answer octets, respectively. `offer-proof` is
+the raw proof octets of the `Offer-Proof` value as received/verified. `server-pubkey`
+and `client-pubkey` are the raw 32-octet public keys.
+
+### 13.6. Key and Proof Derivation
+
+Both roles derive fresh, role-separated keys from the X25519 shared secret `Z` computed
+as in section 7.3 or 8.3 (the all-zero shared secret is rejected), anchored to the
+accepted INVITE proof/context, using domain-separated HKDF for key derivation and
+HMAC-SHA256 as the MAC primitive. The server and client roles use independent role
+labels, so a key or proof generated for one role, dialog, or INVITE context cannot be
+replayed for another. For both X25519 algorithms, using the algorithm-specific
+domain-separation prefix (`SIP-Digest-X25519-HKDF-SHA256-late-offer-` or
+`SIP-Digest-X25519-HMAC-SHA256-late-offer-`):
+
+```text
+salt     = Transcript(prefix || "salt-v1", nonce, nc-invite, cnonce-invite)
+info_srv = Transcript(prefix || "server-v1", algorithm, username, realm,
+                      server-pubkey, client-pubkey)
+info_cli = Transcript(prefix || "client-v1", algorithm, username, realm,
+                      server-pubkey, client-pubkey)
+
+K_srv = HKDF-SHA256(IKM = Z, salt = salt, info = info_srv, L = 32)
+K_cli = HKDF-SHA256(IKM = Z, salt = salt, info = info_cli, L = 32)
+
+Offer-Proof  = HMAC-SHA256(K_srv, T_srv)
+Answer-Proof = HMAC-SHA256(K_cli, T_cli)
+        
+```
+
+For `R25519-SCHNORR-SHA256`, each role produces a fresh, role-separated Schnorr proof
+over its transcript using the primitives of section 9.4, with fresh random nonces and
+independent challenge labels:
+
+```text
+R_s = r_s * G
+c_s = SHA-256(Transcript(
+       "SIP-Digest-R25519-SCHNORR-SHA256-LateOfferServer-c-v1",
+       T_srv, R_s)) mod L
+s_s = r_s + c_s * x_s mod L
+Offer-Proof = base64url(R_s || s_s)
+
+R_c = r_c * G
+c_c = SHA-256(Transcript(
+       "SIP-Digest-R25519-SCHNORR-SHA256-LateOfferClient-c-v1",
+       T_cli, R_c)) mod L
+s_c = r_c + c_c * x_c mod L
+Answer-Proof = base64url(R_c || s_c)
+        
+```
+
+`r_s` and `r_c` are fresh random scalars per 2xx and per ACK, respectively
+(deterministic nonce generation with equivalent security is acceptable per section 17).
+The encoding and rejection rules of section 9.4 apply to both proofs: unpadded base64url
+of exactly 64 octets, canonical ristretto255 encodings, and rejection of `s` greater
+than or equal to `L`.
+
+### 13.7. Verification and Failure Behavior
+
+Client side (verify the offer before answering). On receipt of the 2xx, the UAC:
+
+1. verifies the server's identity before trusting the offer: `server-pubkey` (or, for `R25519-SCHNORR-SHA256` under local policy, the authenticated challenge of section 9.1) must be trusted;
+1. checks that the 2xx carries the option tag and an `Offer-Proof` (otherwise: the downgrade or required-policy handling of section 13.2 applies);
+1. recomputes `T_srv` from the exact received offer octets, the dialog identifiers, the 2xx `Contact`, the option tag, and the accepted INVITE context;
+1. verifies the `Offer-Proof` (constant-time comparison for the X25519 algorithms; the section 9.4 equation `s_s * G == R_s + c_s * A_s` for `R25519-SCHNORR-SHA256`);
+1. if valid, generates the SDP answer, computes `Answer-Proof` over `T_cli` (committing to the verified `Offer-Proof` value, `offer-hash`, and `answer-hash`), and sends the dialog ACK with the answer and the `Answer-Proof`;
+1. if invalid or missing, rejects the media and handles the 2xx per RFC 3261 section 13.2.2.4: the UAC **MUST** still ACK the 2xx; for a syntactically valid offer the ACK carries an SDP answer with no acceptable media (the offer is rejected), and the UAC **MAY** omit the answer if the offer is syntactically invalid; the UAC **MUST** then close the dialog with BYE. There is no CANCEL after the 2xx (the request is no longer pending), no challenge, no new round trip, and no fallback to unauthenticated media.
+
+Server side (verify the answer). On receipt of the dialog ACK, the UAS **MUST** verify,
+in addition to the RFC 3261 dialog-ACK rules:
+
+- the dialog is in late-offer state (the option tag was accepted and the SDP offer was sent in the 2xx with the `Offer-Proof`);
+- the `Call-ID`, From tag, 2xx To tag, and numeric CSeq match the stored 2xx context, and the ACK request-target equals the stored 2xx `Contact` URI;
+- an `Answer-Proof` is present;
+- the offer octets embedded in `T_cli` are exactly the octets the UAS sent in the 2xx, the `offer-proof` field is exactly the `Offer-Proof` value the UAS sent, and the answer octets are the received framed entity body; and
+- the `Answer-Proof` verifies against `T_cli` (constant-time comparison for the X25519 algorithms, the section 9.4 equation `s_c * G == R_c + c_c * A_c` for `R25519-SCHNORR-SHA256`).
+
+If the `Answer-Proof` is absent or any check fails, the UAS **MUST** discard the answer
+and reject the media, **MUST NOT** send any response to the ACK (there is no challenge
+in reply to the ACK and no new round trip), **MUST** tear down the dialog (BYE), and
+**MUST** release the late-offer state. An `Answer-Proof` on a dialog that never accepted
+the extension, or whose late-offer state has expired, is treated as invalid.
+
+### 13.8. Forks, Retransmission, Expiry, and Scope
+
+Forks. Every instance that sends a 2xx carrying the option tag **MUST** have
+authenticated the INVITE itself; a forked 2xx without the tag is handled as the
+baseline. The `Offer-Proof` binds the 2xx To tag, the `Contact`, the exact offer octets,
+the Call-ID, and the CSeq, so the offer cannot be redirected to a different fork or
+accepted against a modified offer, and the `Answer-Proof` (which commits to the verified
+server proof) cannot be replayed against a fork that issued a different server proof.
+
+Retransmission and idempotency. An exact retransmission of the ACK (same branch, same
+`Answer-Proof`, same body) MAY receive the prior result without a second application
+action, as in section 11; a changed request or proof **MUST NOT** inherit that result.
+The ACK carries no Digest parameters, so there is no `nc` accounting for the extension.
+
+Expiry and bounded state. The late-offer context (the accepted INVITE proof/context, the
+2xx To tag and Contact, the sent `Offer-Proof` value, and the exact offer octets)
+**MUST** be bound to the dialog and **MUST** be released when the `Answer-Proof`
+verifies, when the dialog terminates, or when the INVITE transaction times out. Nonces
+expire as in section 11. The UAS **MUST** bound the number of pending late-offer
+contexts (for example by a per-realm limit) and MUST NOT create unbounded state for
+INVITEs that advertise the tag; when the limit is reached the UAS SHOULD NOT accept the
+extension for new dialogs (downgrade per section 13.2).
+
+Proxy versus endpoint. The entity that authenticated the INVITE and created the dialog
+is the entity that computes the `Offer-Proof` and verifies the `Answer-Proof`. For
+origin authentication this is the UAS, or a proxy acting as the UAS-side endpoint whose
+`Contact` is in the 2xx. If the INVITE was authenticated by a 407 proxy and the 2xx
+`Contact` is not that proxy, the extension **MUST NOT** be used (downgrade per section
+13.2). A forwarding proxy **MUST NOT** verify, recompute, strip, or modify the
+`Offer-Proof` or `Answer-Proof` headers; it forwards them unchanged. (A proxy that did
+strip them causes the extension to fail closed, per section 13.2.)
+
+No claims on PRACK or other media. This extension defines nothing about PRACK, early
+media, re-INVITEs carrying new offers, media encryption, or media timing. It
+authenticates only the 2xx late offer and the ACK answer of a single dialog, using only
+the primitives of this document.
+
+### 13.9. Worked Flow
+
+The flows below are complete SIP transactions computed from the fixed test keys and
+deterministic commitment scalars in the vectors directory. The baseline
+authenticated-retry flow for the INVITE (sections 22.2 and 8.1.3.5 of RFC 3261) is
+unchanged: the UAC sends an offerless INVITE, receives a 401, ACKs it on the original
+branch with the original numeric CSeq, and re-sends the offerless INVITE with the
+`Authorization` (`qop=auth-int`, empty body) on a fresh branch with CSeq+1. The
+extension is what follows: the 200 OK carries the SDP offer, the option tag, and the
+server `Offer-Proof`; the dialog ACK carries the SDP answer and the client
+`Answer-Proof`, and no `Authorization`; the UAS sends no response to the ACK. There is
+no new challenge and no additional round trip. (A UAC that already holds a valid
+challenge context from earlier signaling sends the offerless INVITE with the
+`Authorization` from the start and skips the 401 exchange.)
+
+#### 13.9.1. X25519-HKDF-SHA256 Worked Flow
+
+Offerless INVITE advertising the option tag.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Content-Length: 0
+```
+
+Challenge (401 Unauthorized).
+
+```text
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+Content-Length: 0
+```
+
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
+
+```text
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 ACK
+Content-Length: 0
+```
+
+Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int over the empty body.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="c1083147478f475494a66648a94fd5f9f0bf972a305d4b2a90cc99d6ec66f5f9"
+Content-Length: 0
+```
+
+Success (200 OK): the SDP late offer, the option tag, a Contact, and the server
+Offer-Proof.
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Offer-Proof: "eU6V5JL_alWRXjD56AHJKS0AoPe5LwAsfZmOT4FUYsU"
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, target is the 200 Contact; body is the SDP
+answer with the client Answer-Proof (no Authorization). The UAS sends no response to
+this ACK.
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Answer-Proof: "3ZWxVwfmwwGBGrbJm5pTogz_rAA0mfflH6w24u7kqMs"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+#### 13.9.2. X25519-HMAC-SHA256 Worked Flow
+
+Offerless INVITE advertising the option tag.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Content-Length: 0
+```
+
+Challenge (401 Unauthorized).
+
+```text
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"
+Content-Length: 0
+```
+
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
+
+```text
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 ACK
+Content-Length: 0
+```
+
+Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int over the empty body.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HMAC-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="725e65a265c38deae6412b9977b1882ee353102cc4aef94b37110b36f8824b10"
+Content-Length: 0
+```
+
+Success (200 OK): the SDP late offer, the option tag, a Contact, and the server
+Offer-Proof.
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Offer-Proof: "HUYN6Z6f-mES4nKxSCZUIB2HjOfJj9gBBWmM_7FNj38"
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, target is the 200 Contact; body is the SDP
+answer with the client Answer-Proof (no Authorization).
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Answer-Proof: "7JR0EBS5zCLiVtlBqJBQiDkzO3b65GYloS4LkkGCOnw"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+#### 13.9.3. R25519-SCHNORR-SHA256 Worked Flow
+
+Offerless INVITE advertising the option tag and the pre-challenge client-challenge.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest algorithm=R25519-SCHNORR-SHA256,
+ client-challenge="AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+Content-Length: 0
+```
+
+Challenge (401 Unauthorized) with the authenticated server challenge.
+
+```text
+SIP/2.0 401 Unauthorized
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 INVITE
+WWW-Authenticate: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ qop="auth,auth-int",
+ server-pubkey="XFWRz1KXFZAyD36fbaM8_5-j_qetB5CW9NNuppFIfzY",
+ server-response="RPU1IJJuyB-9Wjh4Rb6334WpaiTs4Yc4vc-mp4IqF21txYIewsJEFO4EElmhsWlI1bAOoJaxGOM67luSytizAA"
+Content-Length: 0
+```
+
+ACK for the 401: original branch, original numeric CSeq, the 401 To tag.
+
+```text
+ACK sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK776asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=a6c85cf
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314159 ACK
+Content-Length: 0
+```
+
+Authenticated offerless INVITE: fresh branch, CSeq+1, qop=auth-int over the empty body.
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=R25519-SCHNORR-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="rE3pcgyWQnlrOJeziWeDffoAfdadGa2UsBjLkqfU5T4",
+ response="KAm-Whw4jEwAcKXGas5Qf-reSIKFkDFGdMsKb9lx6QMLFhCnGb-hJdb-AskqrbaMHW-oVtXWuqXIlOaJyM_gDQ"
+Content-Length: 0
+```
+
+Success (200 OK): the SDP late offer, the option tag, a Contact, and the server
+Offer-Proof (a fresh Schnorr proof).
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Offer-Proof: "5JDTHzrDYzAzv_hJXVEOzYGX20mZYtaEg6E0reNQkjsWsXoKZXt4hSFMe4Y_ooIRMNyLysUJas-A241U5uD1BQ"
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Dialog ACK: new branch, the 200 To tag, target is the 200 Contact; body is the SDP
+answer with the client Answer-Proof (a fresh Schnorr proof, no Authorization).
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Answer-Proof: "GHM8HxrXkQZxhKkHcAKaTXRpm59dCY1Q-Iqp2Lv46HKm5AyMnGSmljPro19ktNhSIGVOOvrCe4Et25irVeC_CA"
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+#### 13.9.4. Downgrade (UAS Did Not Accept the Extension)
+
+The UAS sends a 200 OK with the SDP late offer but without the option tag and without an
+Offer-Proof. The extension is not in effect; per RFC 3261 section 13.2.2.4 the UAC ACKs
+the 2xx with the SDP answer, without any Authorization or proof headers. A UAC whose
+policy requires the extension rejects the offer instead (section 13.2) and sends BYE
+after the ACK.
+
+Authenticated offerless INVITE (as above).
+
+```text
+INVITE sip:bob@sip.example.net SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:alice@client.example.org:5061;transport=TLS>
+Supported: SIP25519-LATE-OFFER
+Authorization: Digest realm="sip.example.net",
+ algorithm=X25519-HKDF-SHA256, nonce="NQ7x0vR3VnP0aK9fW6tDHA",
+ uri="sip:bob@sip.example.net", qop=auth-int, nc=00000001,
+ cnonce="0a1b2c3d4e5f6789", username="alice",
+ client-pubkey="hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+ response="c1083147478f475494a66648a94fd5f9f0bf972a305d4b2a90cc99d6ec66f5f9"
+Content-Length: 0
+```
+
+200 OK without the option tag and without an Offer-Proof (baseline late offer).
+
+```text
+SIP/2.0 200 OK
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK887asdhds
+Max-Forwards: 69
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 INVITE
+Contact: <sip:bob@sip.example.net:5061;transport=TLS>
+Content-Type: application/sdp
+Content-Length: 130
+
+v=0
+o=bob 2890844526 2890844527 IN IP4 192.0.2.2
+s=-
+c=IN IP4 192.0.2.2
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+Plain dialog ACK with the SDP answer (no Authorization, no Answer-Proof).
+
+```text
+ACK sip:bob@sip.example.net:5061;transport=TLS SIP/2.0
+Via: SIP/2.0/TLS client.example.org:5061;branch=z9hG4bK998asdhds
+Max-Forwards: 70
+From: "Alice" <sip:alice@example.org>;tag=1928301774
+To: <sip:bob@sip.example.net>;tag=b7d96dg
+Call-ID: a84b4c76e66710@example.org
+CSeq: 314160 ACK
+Content-Type: application/sdp
+Content-Length: 132
+
+v=0
+o=alice 2890844526 2890844526 IN IP4 192.0.2.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+```
+
+### 13.10. Rejection Vectors
+
+The machine-readable vectors in `vectors/late-offer.json` (reproducible with
+`scripts/vectors.py`) include, for each of the three algorithms, the following
+mutations. Each one **MUST** be rejected:
+
+Client side (verification of the `Offer-Proof` in the 2xx):
+
+1. one octet of the exact 2xx offer differs (tampered offer);
+1. the `Offer-Proof` is all-zero (bad proof);
+1. the 2xx echoes the option tag but carries no `Offer-Proof` at all (missing proof);
+1. the client `Answer-Proof` is reflected back as the `Offer-Proof` (reflected proof, wrong role); and
+1. a server proof computed for another dialog (different Call-ID) is reflected into this 2xx (reflected foreign proof). The vectors also cover a mutated 2xx `Contact` URI.
+
+Server side (verification of the `Answer-Proof` in the ACK):
+
+1. one octet of the exact ACK answer differs (tampered answer);
+1. the INVITE `response`/`proof` is reflected as the `Answer-Proof` (reflected proof, wrong role); and
+1. a client proof computed for another dialog (different Call-ID) is reflected into this ACK (reflected foreign proof).
+
+For the X25519 algorithms the recomputed MAC under each mutation differs from the stored
+proof and verification fails; for example, with `X25519-HKDF-SHA256` the valid
+`Offer-Proof` is `eU6V5JL_alWRXjD56AHJKS0AoPe5LwAsfZmOT4FUYsU`, and one octet appended
+to the offer yields a transcript whose verification fails. For `R25519-SCHNORR-SHA256`
+the valid proofs do not verify against any mutated transcript, and a proof from the
+other role or another dialog does not verify. The downgrade flow is separately exercised
+as a structural vector (baseline 13.2.2.4 ACK with the SDP answer, no proof headers, no
+`Authorization`).
+
+## 14. Examples
 
 The examples below are complete SIP transactions computed from the fixed test keys and
 the deterministic commitment scalars in the vectors directory. Each follows the RFC 3261
@@ -666,7 +1427,7 @@ complete the dialog. Every Content-Length is the exact octet count of the entity
 that follows. A separate, clearly labelled subsection shows the alternative no-username
 Authorization; it is an alternative form, not a message in the transaction.
 
-### 13.1. X25519-HKDF-SHA256 Transaction
+### 14.1. X25519-HKDF-SHA256 Transaction
 
 Initial INVITE with an SDP offer and no credentials.
 
@@ -786,7 +1547,7 @@ CSeq: 314160 ACK
 Content-Length: 0
 ```
 
-### 13.2. X25519-HKDF-SHA256 Transaction (alternative: no username)
+### 14.2. X25519-HKDF-SHA256 Transaction (alternative: no username)
 
 Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
 Authorization value for an authenticated INVITE in a fresh transaction; it is not a
@@ -805,7 +1566,7 @@ Authorization: Digest
     response="3c23fecd23acf2db932467162d855463e7c1220bc047a648a2d07b7643f29fb4"
 ```
 
-### 13.3. X25519-HMAC-SHA256 Transaction
+### 14.3. X25519-HMAC-SHA256 Transaction
 
 Initial INVITE with an SDP offer and no credentials.
 
@@ -925,7 +1686,7 @@ CSeq: 314160 ACK
 Content-Length: 0
 ```
 
-### 13.4. X25519-HMAC-SHA256 Transaction (alternative: no username)
+### 14.4. X25519-HMAC-SHA256 Transaction (alternative: no username)
 
 Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
 Authorization value for an authenticated INVITE in a fresh transaction; it is not a
@@ -944,7 +1705,7 @@ Authorization: Digest
     response="11b04499c4b2be6d464fa4e455860b289991a0bff53d3207e1be7f90f9b3154d"
 ```
 
-### 13.5. R25519-SCHNORR-SHA256 Transaction
+### 14.5. R25519-SCHNORR-SHA256 Transaction
 
 Initial INVITE carrying the pre-challenge client-challenge (SDP offer).
 
@@ -1067,7 +1828,7 @@ CSeq: 314160 ACK
 Content-Length: 0
 ```
 
-### 13.6. R25519-SCHNORR-SHA256 Transaction (alternative: no username)
+### 14.6. R25519-SCHNORR-SHA256 Transaction (alternative: no username)
 
 Alternatively, the UAC may omit username (qop=auth, no body). This is an alternative
 Authorization value for an authenticated INVITE in a fresh transaction; it is not a
@@ -1086,7 +1847,7 @@ Authorization: Digest
     response="qlLgAN8uFvVfsQMvwzvEJ0La1r1aj8C-AWdDbFlIUB9A5xgVHBHVSjRtkfqwq60J0VnV1kg0d2QEhM5SJhPIAA"
 ```
 
-## 14. IANA Considerations
+## 15. IANA Considerations
 
 This document requests registration of the following Digest algorithm tokens in the
 applicable Digest algorithm registry:
@@ -1098,7 +1859,12 @@ applicable Digest algorithm registry:
 The following Digest authentication parameters are also defined by this document:
 `server-pubkey`, `client-pubkey`, `client-challenge`, and `server-response`.
 
-## 15. Implementation Notes
+For the proposed extension in Section 13, this document requests registration of the SIP
+option tag `SIP25519-LATE-OFFER` in the SIP Option Tags registry and of the SIP header
+fields `Offer-Proof` and `Answer-Proof` in the SIP header field registry. These requests
+are part of the proposal; none of them is registered yet.
+
+## 16. Implementation Notes
 
 The SIP25519 project repository [SIP25519] contains the draft source, machine-readable
 test vectors, and scripts for reproducing the examples.
@@ -1139,7 +1905,7 @@ Implementations need to account for generic Digest parsers that assume `username
 always present. Implementations of this specification **MUST** support the absence of
 `username` for the algorithms defined here.
 
-## 16. Security Considerations
+## 17. Security Considerations
 
 This mechanism prevents impersonation only when both sides have securely provisioned
 peer public keys, bind those keys to the applicable realm and authorization identity,
@@ -1185,6 +1951,21 @@ same private scalar can reveal the private scalar.
 Implementations **MUST** use constant-time comparison when checking MAC or hash
 responses and **SHOULD** use constant-time scalar and group operations where provided by
 the cryptographic library.
+
+The proposed late-offer extension (Section 13) derives fresh, role-separated keys (via
+HKDF) and proofs per dialog, anchored to the accepted INVITE proof/context and bound to
+the exact offer and answer octets, the dialog identifiers (Call-ID, tags, CSeq), the 2xx
+Contact, and the option selection. The server `Offer-Proof` authenticates the offer to
+the UAC before the UAC answers; the client `Answer-Proof` commits to the verified server
+proof, the exact offer, and the exact answer. This prevents the offer from being
+accepted while modified, and the answer from being replayed across dialogs or forks,
+against a fork that issued a different server proof, or via reflection of the other
+role's proof or of the INVITE proof. The extension provides no confidentiality: the
+offer and answer remain plaintext. It fails closed: invalid or missing proofs cause
+media rejection and dialog teardown (BYE), never a new challenge or a response to the
+ACK, so a malformed, forged, or stripped exchange cannot force additional round trips
+and a stripped `Supported`/`Offer-Proof` cannot silently bypass a policy that requires
+the extension.
 
 ## Normative References
 

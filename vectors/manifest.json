@@ -5,8 +5,10 @@
     "R25519-SCHNORR-SHA256"
   ],
   "files": {
+    "late-offer-sip-messages.json": "proposed late-offer extension SIP transactions (section 13)",
+    "late-offer.json": "proposed late-offer extension vectors (section 13)",
     "r25519-schnorr-sha256.json": "R25519-SCHNORR-SHA256",
-    "sip-messages.json": "section-13 full SIP transactions",
+    "sip-messages.json": "section-14 full SIP transactions",
     "x25519-hkdf-sha256.json": "X25519-HKDF-SHA256",
     "x25519-hmac-sha256.json": "X25519-HMAC-SHA256"
   },
@@ -51,6 +53,10 @@
       },
       "source": "RFC 7748 section 6.1 fixed keys"
     }
+  },
+  "late_offer": {
+    "option_tag": "SIP25519-LATE-OFFER",
+    "status": "proposed opt-in extension (draft section 13); test vectors only; no implementation, registration, or cryptographic review is claimed"
   },
   "note": "Pure-Python generator, validated at run time against RFC 7748 6.1, RFC 9496 A.1/A.2, and the pinned B2BUA reference vectors (see selftest).  No local checkout, eddsa wheel, or timestamp is used, so the output is reproducible.",
   "schema": 1,

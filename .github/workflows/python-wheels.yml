@@ -1,0 +1,649 @@
+#
+# Build & test the standalone sip25519-km PyPI package (km/).
+#
+# Safety model:
+#   - The wheel+sdist are built ONCE (build job) with a sha256
+#     manifest (km-dist.sha256, recorded by the "Record artifact
+#     checksums" step) inside the km-dist artifact.  Every consumer
+#     runs 'sha256sum -c' BEFORE use, so the tested and the published
+#     bytes are provably the same artifact set.
+#   - Test jobs install the artifact into isolated venvs and run the
+#     suite OUTSIDE the checkout (test tree copied out; the package
+#     resolves only from site-packages; the draft-vector test fails
+#     if checkout source ever leaks in).  unittest output is captured
+#     with stderr; the suite must end in a bare "OK" (any skip is
+#     rejected), and BOTH million-case tests (no-earlier-match scan
+#     AND same-seed replay) are required in the log.
+#   - Ristretto255 support is STRICT: the pinned eddsa==1.0.0 provides
+#     it; the gate fails (never skips) on a broken environment.
+#   - The sdist contains the full test tree (all helpers); CI checks
+#     the contents, installs it, and tests it.  Its expected context
+#     is explicit: the only permitted skips are the draft-vector tests
+#     (the vectors/ data is repository data, not part of the sdist).
+#   - RELEASE PATH (no rebuilds anywhere on it):
+#       tag push:  km-release-gate (KM tag convention + version
+#                  equality) gates roll_release (sippy/cimagic v3
+#                  draft release: source tarball ONLY -- no
+#                  release_files_artifacts, so the nested workflow
+#                  needs no actions:read permission at all) and
+#                  attach_release_assets, which attaches the tested
+#                  km-dist files with a permitted LOCAL step: it
+#                  NEVER clobbers; a DRAFT release is completed
+#                  (missing files uploaded without --clobber,
+#                  existing files verified byte-identical or the job
+#                  fails); a PUBLISHED release is never modified
+#                  (its assets are only compared against the
+#                  manifest).  Both jobs run only when build, the
+#                  full test matrix, and test-sdist all passed.
+#       release published: release-asset-test performs the ONLY
+#                  release download in the run: it fetches the
+#                  release's ALREADY-ATTACHED wheel/sdist/manifest,
+#                  validates the exact names + version, verifies the
+#                  checksums, runs the full test suite on THOSE
+#                  EXACT BYTES, then uploads those exact bytes as an
+#                  IMMUTABLE same-run Actions artifact and exports
+#                  its identity (name + numeric ID).  publish
+#                  downloads ONLY that artifact (by the exported
+#                  identity, verified against the API), re-verifies
+#                  the checksums, and publishes those same bytes
+#                  (trusted publisher / OIDC, protected 'pypi'
+#                  environment).  There is NO second release
+#                  download: assets swapped on the release after the
+#                  test job are never seen by publish.
+#
+# Platform/Python limits (documented and tested here):
+#   - CPython 3.10-3.14 (the matrix).  The package itself is pure
+#     Python (py3-none-any); the eddsa==1.0.0 dependency ships wheels
+#     for CPython 3.10-3.14 on manylinux (x86_64, aarch64, armv7l,
+#     ppc64le, s390x, riscv64), macOS arm64 only (no Intel macOS, no
+#     musllinux), and Windows x86/x64; anything else (incl. CPython
+#     3.8-3.9) builds from the sdist and needs a C toolchain.  The
+#     matrix deliberately keeps ONE Ubuntu runner (ubuntu-latest) per
+#     Python: a second Ubuntu runner would duplicate coverage
+#     (ubuntu-latest IS the current Ubuntu image) without testing a
+#     new platform.
+name: Build & test sip25519-km
+
+on:
+  push:
+    paths:
+      - 'km/**'
+      - 'vectors/**'
+      - 'scripts/vectors.py'
+      - '.github/workflows/python-wheels.yml'
+  pull_request:
+    paths:
+      - 'km/**'
+      - 'vectors/**'
+      - 'scripts/vectors.py'
+      - '.github/workflows/python-wheels.yml'
+  workflow_dispatch:
+  release:
+    types: [published]
+  schedule:
+    # weekly build-only check (publish/roll jobs stay event-gated)
+    - cron: '17 3 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ------------------------------------------------------------------
+  # Build + test (push / PR / dispatch / schedule)
+  # ------------------------------------------------------------------
+
+  build:
+    name: Build wheel + sdist (once)
+    if: github.event_name != 'release'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --sdist --outdir km/dist km
+          ls -l km/dist
+      - name: Record artifact checksums (sha256 manifest)
+        run: |
+          cd km/dist
+          sha256sum sip25519_km-*.whl sip25519_km-*.tar.gz > km-dist.sha256
+          cat km-dist.sha256
+      - name: Upload dist (the single artifact all jobs test/publish)
+        uses: actions/upload-artifact@v6
+        with:
+          name: km-dist
+          path: km/dist
+          retention-days: 7
+
+  test:
+    name: Installed wheel, py${{ matrix.python-version }}
+    needs: build
+    if: github.event_name != 'release'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # one Ubuntu runner (duplicate Ubuntu images add no platform
+        # coverage); the Python matrix carries the compatibility range
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify the artifact bytes (manifest from the build job)
+        run: |
+          cd dist
+          sha256sum -c km-dist.sha256
+      - name: Install the built wheel in an isolated venv
+        run: |
+          python -m venv /tmp/kmvenv
+          /tmp/kmvenv/bin/pip install --upgrade pip
+          WHEEL="$(ls dist/sip25519_km-*.whl)"
+          /tmp/kmvenv/bin/pip install "$WHEEL"
+          /tmp/kmvenv/bin/pip show sip25519-km
+      - name: Assert installed location and absence of sippy
+        run: |
+          /tmp/kmvenv/bin/python - <<'EOF'
+          import importlib.util, os, sip25519_km
+          pkg = os.path.dirname(sip25519_km.__file__)
+          assert 'site-packages' in pkg, pkg
+          assert importlib.util.find_spec('sippy') is None, 'sippy present'
+          print('installed at', pkg)
+          EOF
+      - name: Run the suite against the installed wheel, OUTSIDE the checkout
+        run: |
+          # test code is copied out; the package under test comes only
+          # from site-packages (no PYTHONPATH, no checkout cwd).
+          # stderr is captured: unittest writes its results to stderr.
+          rm -rf /tmp/kmcheck
+          mkdir -p /tmp/kmcheck/km
+          cp -r km/tests /tmp/kmcheck/km/tests
+          cp -r vectors /tmp/kmcheck/vectors
+          cd /tmp/kmcheck/km
+          # strict Ristretto (never skips) + the real seeded
+          # million-candidate tests (SIP25519_KEYGEN_LONG=1).
+          SIP25519_KEYGEN_LONG=1 /tmp/kmvenv/bin/python -m unittest \
+            discover -s tests -v > /tmp/km_suite.log 2>&1 || {
+            tail -n 40 /tmp/km_suite.log; exit 1; }
+          tail -n 4 /tmp/km_suite.log
+          # Any skip is unexpected in this context: the long tests ran
+          # (opt-in satisfied) and Ristretto is strict.
+          okline="$(grep -a -E '^OK' /tmp/km_suite.log | tail -n 1)"
+          if [ "$okline" != "OK" ]; then
+            echo "unexpected skips or failure: ${okline:-<no OK line>}" >&2
+            grep -a -E 'skipped' /tmp/km_suite.log | head -n 20 >&2
+            exit 1
+          fi
+          # BOTH million-case proofs must be present: the
+          # no-earlier-match verification scan (run by the long tests)
+          # and the same-seed bounded replay.
+          scans="$(grep -a -c 'verification scan of 1..1000000' /tmp/km_suite.log)"
+          [ "$scans" -ge 2 ] || {
+            echo "expected 2 million-case verification scans, saw $scans" >&2
+            exit 1; }
+          grep -a -q 'bounded generation (1 worker, 1,000,000 candidates)' \
+            /tmp/km_suite.log || { echo "million replay missing" >&2; exit 1; }
+          grep -a -q 'same key, same ID' /tmp/km_suite.log || {
+            echo "million replay did not confirm same key/ID" >&2; exit 1; }
+          echo "million-case scan + replay: verified"
+      - name: Installed CLI roundtrip (all three schemes)
+        run: |
+          D=$(mktemp -d); cd "$D"
+          S=/tmp/kmvenv/bin/sip25519-key
+          P=/tmp/kmvenv/bin/python
+          $S generate --type x25519 --out sx.key
+          $S generate --type ristretto255 --out sr.key
+          SP=$($S public --private sx.key)
+          RP=$($S public --private sr.key)
+          $S trust-entry --algo X25519-HKDF-SHA256 --pubkey "$SP" --identity bob > t_hkdf
+          $S trust-entry --algo X25519-HMAC-SHA256 --pubkey "$SP" --identity bob > t_hmac
+          $S trust-entry --algo R25519-SCHNORR-SHA256 --pubkey "$RP" --identity bob > t_r
+          $S peer-pin --algo X25519-HKDF-SHA256 --pubkey "$SP" --peer 127.0.0.1 > p_hkdf
+          $S peer-pin --algo X25519-HMAC-SHA256 --pubkey "$SP" --peer 127.0.0.1 > p_hmac
+          $S peer-pin --algo R25519-SCHNORR-SHA256 --pubkey "$RP" --peer 127.0.0.1 > p_r
+          # module form (how VoIPTests invokes it with the matrix interpreter)
+          $P -m sip25519_km.cli public --private sx.key
+          $P - <<EOF
+          import base64
+          from sip25519_km import keyfile, trust
+          from sip25519_km import x25519_algs, ristretto_schnorr
+          b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+          sx, t1 = keyfile.load_private_file('$D/sx.key', keyfile.KEY_TYPE_X25519)
+          sr, t2 = keyfile.load_private_file('$D/sr.key', keyfile.KEY_TYPE_RISTRETTO255)
+          assert t1 == keyfile.KEY_TYPE_X25519 and t2 == keyfile.KEY_TYPE_RISTRETTO255
+          assert b64(x25519_algs.derive_public_key(sx)) == '''$SP'''
+          assert b64(ristretto_schnorr.derive_public_key(sr)) == '''$RP'''
+          for f in ('t_hkdf', 't_hmac', 't_r'):
+              store = trust.parse_keyfile(open('$D/' + f).read(), '127.0.0.1')
+              pk = (x25519_algs.derive_public_key(sx) if f != 't_r'
+                    else ristretto_schnorr.derive_public_key(sr))
+              assert store.verify('127.0.0.1', 'bob', pk), f
+          for f in ('p_hkdf', 'p_hmac', 'p_r'):
+              line = open('$D/' + f).read().strip()
+              assert line.startswith('peer=127.0.0.1 keyid='), f
+          print('CLI roundtrip (3 schemes) OK')
+          EOF
+
+  test-sdist:
+    name: "sdist: contains test helpers, installs, tests"
+    needs: build
+    if: github.event_name != 'release'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify the artifact bytes (manifest from the build job)
+        run: |
+          cd dist
+          sha256sum -c km-dist.sha256
+      - name: Inspect sdist contents (all test helpers included)
+        run: |
+          python - <<'EOF'
+          import glob, tarfile
+          sdists = glob.glob('dist/sip25519_km-*.tar.gz')
+          assert len(sdists) == 1, sdists
+          names = tarfile.open(sdists[0]).getnames()
+          for need in ('tests/__init__.py', 'tests/sip25519_test_support.py',
+                       'tests/test_draft_vectors.py', 'tests/test_sip25519_keygen.py',
+                       'tests/test_sip25519_ristretto.py'):
+              hits = [n for n in names if n.endswith('/' + need)]
+              assert hits, 'sdist missing %s' % need
+          print('sdist contains the full test tree: OK')
+          EOF
+      - name: Install the sdist and run its suite from a neutral directory
+        run: |
+          python -m venv /tmp/sdistvenv
+          /tmp/sdistvenv/bin/pip install --upgrade pip
+          SDIST="$(ls dist/sip25519_km-*.tar.gz)"
+          /tmp/sdistvenv/bin/pip install "$SDIST"
+          rm -rf /tmp/sdistx /tmp/sdistrun
+          mkdir -p /tmp/sdistx /tmp/sdistrun
+          tar xzf "$SDIST" -C /tmp/sdistx
+          # the sdist extracts to exactly one top-level directory
+          test "$(ls -d /tmp/sdistx/* | wc -l)" = "1"
+          cp -r /tmp/sdistx/*/tests /tmp/sdistrun/tests
+          cd /tmp/sdistrun
+          # Long tests run here too (they need no repository data), so
+          # the EXPECTED context is explicit: the only permitted skips
+          # are the draft-vector tests (vectors/ is repository data,
+          # not part of the sdist).  Any other skip fails the job.
+          SIP25519_KEYGEN_LONG=1 /tmp/sdistvenv/bin/python -m unittest \
+            discover -s tests -v > /tmp/sdist_suite.log 2>&1 || {
+            tail -n 40 /tmp/sdist_suite.log; exit 1; }
+          tail -n 4 /tmp/sdist_suite.log
+          grep -a -E '^OK' /tmp/sdist_suite.log | tail -n 1
+          badskips="$(grep -a -E '\.\.\. skipped' /tmp/sdist_suite.log | \
+            grep -a -vc 'draft vectors/ data not present' || true)"
+          if [ "$badskips" != "0" ]; then
+            echo "unexpected skips beyond the sdist vector-data context:" >&2
+            grep -a -E '\.\.\. skipped' /tmp/sdist_suite.log >&2
+            exit 1
+          fi
+          # strict Ristretto: no Ristretto-related skip may appear
+          ! grep -a -i 'ristretto' /tmp/sdist_suite.log | grep -a -q 'skipped'
+          # both million-case proofs ran
+          [ "$(grep -a -c 'verification scan of 1..1000000' /tmp/sdist_suite.log)" -ge 2 ]
+          grep -a -q 'same key, same ID' /tmp/sdist_suite.log
+
+  # ------------------------------------------------------------------
+  # Release gating (tag-push path)
+  # ------------------------------------------------------------------
+
+  km-release-gate:
+    # RUNS ON TAG PUSH ONLY.  Fails when the tag is not a KM release
+    # tag (vMAJOR.MINOR.PATCH) equal to km/pyproject.toml's version.
+    # roll_release and attach_release_assets need this job, so an
+    # unsupported/mismatched tag produces no draft release.
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify KM tag convention + version equality
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag '$TAG' is not a KM release tag (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+          VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' km/pyproject.toml)"
+          if [ -z "$VER" ]; then
+            echo "::error::could not read the version from km/pyproject.toml"
+            exit 1
+          fi
+          if [ "$TAG" != "v$VER" ]; then
+            echo "::error::tag '$TAG' does not equal the sip25519-km version '$VER' in km/pyproject.toml"
+            exit 1
+          fi
+          echo "KM release tag $TAG == version $VER: OK"
+
+  roll_release:
+    # sippy/cimagic RollReleaseDraft (v3): creates the DRAFT release
+    # (source tarball) on push to refs/tags/v<version>.  It is called
+    # WITHOUT release_files_artifacts, so the nested workflow never
+    # downloads this run's artifacts and needs no actions:read
+    # permission (the caller grants only contents:write); the tested
+    # dists are attached by the LOCAL attach_release_assets job
+    # instead.  Both this job and attach_release_assets run only
+    # when build, the full test matrix, and test-sdist all passed.
+    needs: [build, test, test-sdist, km-release-gate]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    uses: sippy/cimagic/.github/workflows/RollReleaseDraft.yml@v3
+    with:
+      submodules_recursive: false
+      distname: sip25519-km
+
+  attach_release_assets:
+    # Attaches the manifest-verified km-dist files (wheel, sdist,
+    # manifest) to the draft release via a permitted LOCAL step.
+    # NEVER clobbers: a DRAFT release is completed (missing files are
+    # uploaded without --clobber; files already present are verified
+    # byte-identical, otherwise the job fails); a PUBLISHED release
+    # is never modified (its assets are only compared against the
+    # manifest).  Creates the draft if the roller did not.  Runs even
+    # when roll_release failed, but ONLY when the build, the full
+    # test matrix, test-sdist, and the KM release gate all passed
+    # (never for a mismatched/unsupported tag).
+    needs: [build, test, test-sdist, km-release-gate, roll_release]
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.build.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.test-sdist.result == 'success' &&
+      needs.km-release-gate.result == 'success'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - name: Verify the artifact bytes before attaching
+        run: |
+          cd dist
+          sha256sum -c km-dist.sha256
+      - name: Attach the tested assets (draft-aware, never clobbers)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          cd dist
+          # if the release does not (yet) exist, create the draft
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            echo "release not found -- creating the draft"
+            gh release create "$TAG" --draft \
+              --title "$TAG" \
+              --notes "Draft release for sip25519-km $TAG (assets attached by the KM workflow)"
+          fi
+          IS_DRAFT="$(gh release view "$TAG" --json isDraft --jq '.isDraft')"
+          asset_exists() {
+            gh release view "$TAG" --json assets --jq ".assets[] | select(.name==\"$1\") | .name"
+          }
+          compare_asset() {
+            # download one release asset and require byte equality
+            local f="$1" d
+            d="$(mktemp -d)"
+            gh release download "$TAG" --pattern "$f" --dir "$d"
+            if [ ! -f "$d/$f" ]; then rm -rf "$d"; return 1; fi
+            local a b
+            a="$(sha256sum "$d/$f" | cut -d' ' -f1)"
+            b="$(sha256sum "$f" | cut -d' ' -f1)"
+            rm -rf "$d"
+            [ "$a" = "$b" ]
+          }
+          if [ "$IS_DRAFT" = "false" ]; then
+            # PUBLISHED release: never modify its assets (no clobber);
+            # only verify the existing bytes against ours.
+            echo "release $TAG is already PUBLISHED: verifying assets only (no upload, no clobber)"
+            for f in sip25519_km-*.whl sip25519_km-*.tar.gz; do
+              [ -n "$(asset_exists "$f")" ] || {
+                echo "::error::published release $TAG is missing asset '$f'"; exit 1; }
+              compare_asset "$f" || {
+                echo "::error::published release $TAG asset '$f' does not match the tested bytes"; exit 1; }
+              echo "$f: verified identical to the tested bytes"
+            done
+            if [ -n "$(asset_exists km-dist.sha256)" ]; then
+              compare_asset km-dist.sha256 || {
+                echo "::error::published release $TAG manifest does not match the tested manifest"; exit 1; }
+              echo "km-dist.sha256: verified identical to the tested manifest"
+            else
+              echo "km-dist.sha256: not attached (acceptable; wheel/sdist verified above)"
+            fi
+          else
+            # DRAFT: complete it without clobbering; existing files
+            # must already be byte-identical or the job fails.
+            for f in sip25519_km-*.whl sip25519_km-*.tar.gz km-dist.sha256; do
+              if [ -n "$(asset_exists "$f")" ]; then
+                compare_asset "$f" || {
+                  echo "::error::draft release $TAG already has a DIFFERENT '$f' -- refusing to overwrite"; exit 1; }
+                echo "$f: already attached and identical -- leaving it"
+              else
+                gh release upload "$TAG" "$f"
+                echo "$f: uploaded (no clobber)"
+              fi
+            done
+          fi
+          gh release view "$TAG" --json name,isDraft,assets \
+            --jq '.name + " draft=" + (.isDraft|tostring)'
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+
+  # ------------------------------------------------------------------
+  # Publish (published-release path: the test job's tested bytes are
+  # the only bytes publish ever sees -- no rebuild, no second release
+  # download)
+  # ------------------------------------------------------------------
+
+  release-asset-test:
+    # On a PUBLISHED release: perform the ONLY release download in
+    # the run -- fetch the release's ALREADY-ATTACHED
+    # wheel/sdist/manifest, validate the exact names + version,
+    # verify the checksums, run the full test suite on THOSE EXACT
+    # BYTES (installed outside the checkout, strict Ristretto, both
+    # million-case proofs; plus the sdist expected-context run) --
+    # then upload those exact bytes as an IMMUTABLE same-run Actions
+    # artifact and export its identity (name + numeric ID) for
+    # publish.  Single leg (py3.14): the push/PR matrix covers the
+    # Python range; the release gate is a byte-level verification and
+    # one strict full pass on the exact bytes is the contract.
+    if: github.event_name == 'release' && github.event.action == 'published'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Download the release's attached assets (the ONLY release download in this run)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/rel
+          mkdir -p /tmp/rel
+          gh release download "${GITHUB_REF_NAME}" --dir /tmp/rel
+          ls -l /tmp/rel
+      - name: Validate exact names and version
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::release tag '$TAG' is not vMAJOR.MINOR.PATCH"; exit 1; }
+          VER="${TAG#v}"
+          test -f "/tmp/rel/sip25519_km-${VER}-py3-none-any.whl" || {
+            echo "::error::release lacks the exact wheel name sip25519_km-${VER}-py3-none-any.whl"; exit 1; }
+          test -f "/tmp/rel/sip25519_km-${VER}.tar.gz" || {
+            echo "::error::release lacks the exact sdist name sip25519_km-${VER}.tar.gz"; exit 1; }
+          test -f "/tmp/rel/km-dist.sha256" || {
+            echo "::error::release lacks the km-dist.sha256 manifest"; exit 1; }
+          echo "exact names for version $VER: OK"
+      - name: Verify the attached bytes against the recorded manifest
+        run: |
+          cd /tmp/rel
+          sha256sum -c km-dist.sha256
+      - name: Run the full suite on the EXACT attached wheel bytes
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"; VER="${TAG#v}"
+          python -m venv /tmp/kmvenv
+          /tmp/kmvenv/bin/pip install --upgrade pip
+          /tmp/kmvenv/bin/pip install "/tmp/rel/sip25519_km-${VER}-py3-none-any.whl"
+          /tmp/kmvenv/bin/pip show sip25519-km
+          /tmp/kmvenv/bin/python - <<'EOF'
+          import importlib.util, os, sip25519_km
+          pkg = os.path.dirname(sip25519_km.__file__)
+          assert 'site-packages' in pkg, pkg
+          assert importlib.util.find_spec('sippy') is None, 'sippy present'
+          print('installed at', pkg)
+          EOF
+          rm -rf /tmp/kmcheck
+          mkdir -p /tmp/kmcheck/km
+          cp -r km/tests /tmp/kmcheck/km/tests
+          cp -r vectors /tmp/kmcheck/vectors
+          cd /tmp/kmcheck/km
+          SIP25519_KEYGEN_LONG=1 /tmp/kmvenv/bin/python -m unittest \
+            discover -s tests -v > /tmp/km_suite.log 2>&1 || {
+            tail -n 40 /tmp/km_suite.log; exit 1; }
+          tail -n 4 /tmp/km_suite.log
+          okline="$(grep -a -E '^OK' /tmp/km_suite.log | tail -n 1)"
+          [ "$okline" = "OK" ] || {
+            echo "unexpected skips or failure: ${okline:-<no OK line>}" >&2
+            grep -a -E 'skipped' /tmp/km_suite.log | head -n 20 >&2
+            exit 1; }
+          [ "$(grep -a -c 'verification scan of 1..1000000' /tmp/km_suite.log)" -ge 2 ] ||
+            { echo "million-case verification scans missing" >&2; exit 1; }
+          grep -a -q 'same key, same ID' /tmp/km_suite.log || {
+            echo "million replay missing" >&2; exit 1; }
+          echo "attached wheel bytes: full suite verified"
+      - name: Run the sdist expected-context suite on the EXACT attached sdist bytes
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"; VER="${TAG#v}"
+          python -m venv /tmp/sdistvenv
+          /tmp/sdistvenv/bin/pip install --upgrade pip
+          /tmp/sdistvenv/bin/pip install "/tmp/rel/sip25519_km-${VER}.tar.gz"
+          rm -rf /tmp/sdistx /tmp/sdistrun
+          mkdir -p /tmp/sdistx /tmp/sdistrun
+          tar xzf "/tmp/rel/sip25519_km-${VER}.tar.gz" -C /tmp/sdistx
+          test "$(ls -d /tmp/sdistx/* | wc -l)" = "1"
+          cp -r /tmp/sdistx/*/tests /tmp/sdistrun/tests
+          cd /tmp/sdistrun
+          SIP25519_KEYGEN_LONG=1 /tmp/sdistvenv/bin/python -m unittest \
+            discover -s tests -v > /tmp/sdist_suite.log 2>&1 || {
+            tail -n 40 /tmp/sdist_suite.log; exit 1; }
+          tail -n 4 /tmp/sdist_suite.log
+          badskips="$(grep -a -E '\.\.\. skipped' /tmp/sdist_suite.log | \
+            grep -a -vc 'draft vectors/ data not present' || true)"
+          [ "$badskips" = "0" ] || {
+            grep -a -E '\.\.\. skipped' /tmp/sdist_suite.log >&2
+            echo "unexpected skips beyond the sdist vector-data context" >&2
+            exit 1; }
+          echo "attached sdist bytes: expected-context suite verified"
+      - name: Upload the EXACT tested bytes as an immutable same-run artifact
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp /tmp/rel/sip25519_km-*.whl /tmp/rel/sip25519_km-*.tar.gz /tmp/rel/km-dist.sha256 release-assets/
+          (cd release-assets && sha256sum -c km-dist.sha256)
+          ls -l release-assets
+      - uses: actions/upload-artifact@v6
+        id: upload
+        with:
+          name: km-release-assets
+          path: release-assets
+          retention-days: 7
+  publish:
+    # PyPI publish: ONLY on a PUBLISHED release whose attached assets
+    # passed release-asset-test.  Consumes ONLY the immutable same-run
+    # artifact that the test job uploaded (downloaded by the exported
+    # identity; the artifact's numeric ID is re-verified against the
+    # API).  It NEVER downloads the release's assets -- assets swapped
+    # on the release after the test job are unreachable from here.
+    # Stages only wheel + sdist (the manifest stays out of the PyPI
+    # upload).  Requires the protected 'pypi' environment and a PyPI
+    # trusted publisher for it (OIDC; pypa/gh-action-pypi-publish uses
+    # id-token, no stored credentials).
+    needs: [release-asset-test]
+    if: github.event_name == 'release' && github.event.action == 'published'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    runs-on: ubuntu-latest
+    environment: pypi
+    env:
+      ASSET_ARTIFACT_ID: ${{ needs.release-asset-test.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify KM tag + version equality (job-level, post-checkout)
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::release tag '$TAG' is not vMAJOR.MINOR.PATCH"; exit 1; }
+          VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' km/pyproject.toml)"
+          [ -n "$VER" ] || {
+            echo "::error::could not read the version from km/pyproject.toml"; exit 1; }
+          [ "$TAG" = "v$VER" ] || {
+            echo "::error::release tag '$TAG' != package version '$VER'"; exit 1; }
+          echo "publishing sip25519-km $VER (tag $TAG)"
+      - name: Require the artifact ID from the test job
+        run: '[[ "$ASSET_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@v6
+        with:
+          artifact-ids: ${{ needs.release-asset-test.outputs.artifact_id }}
+          path: release-assets
+          merge-multiple: true
+      - name: Verify tested distribution checksums
+        run: |
+          (cd release-assets && sha256sum -c km-dist.sha256)
+          ls -l release-assets
+      - name: Stage ONLY wheel + sdist for PyPI (the tested bytes)
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"; VER="${TAG#v}"
+          test -f "release-assets/sip25519_km-${VER}-py3-none-any.whl"
+          test -f "release-assets/sip25519_km-${VER}.tar.gz"
+          rm -rf dist
+          mkdir -p dist
+          cp "release-assets/sip25519_km-${VER}-py3-none-any.whl" dist/
+          cp "release-assets/sip25519_km-${VER}.tar.gz" dist/
+          ls -l dist
+          sha256sum dist/*
+      - name: Publish to PyPI (trusted publisher / OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
