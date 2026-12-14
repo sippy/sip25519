@@ -1,0 +1,459 @@
+#
+# Candidate-wheel cross-repo integration (run BEFORE publishing
+# sip25519-km).
+#
+# Builds the KM wheel from THIS exact commit and verifies it against
+# the actual commits under review (EXACT 40-hex SHAs; inputs have no
+# defaults and the validate job rejects anything that is not one):
+#
+#   1. B2BUA at `b2bua_ref`: its FULL test suite (strict Ristretto;
+#      the only permitted skip is the historical released-eddsa-0.9.0
+#      compatibility test) plus the X-only-startup check.
+#   2. VoIPTests at `voiptests_ref`: the real SSUT test_run.sh runs
+#      for ALL THREE SIP25519 schemes against the B2BUA commit under
+#      test, in a built SSUT image.
+#
+# B2BUA delivery into the image build (no host paths in the
+# container): a SELF-CONTAINED git clone of the exact SHA (its own
+# .git directory -- no worktree gitfile pointer, origin remote
+# removed, --no-hardlinks) is staged under the VoIPTests build
+# context (voiptests/mm-src), provided to build_ssut_image.sh by a
+# BuildKit BIND MOUNT at /opt/mm-src, and MM_REPO is set to that
+# container path.  The image build's `git clone -b SIP25519` +
+# `git checkout <rev>` then uses it, and a post-build assertion
+# verifies the baked B2BUA revision equals the exact SHA.
+#
+# Note: the VoIPTests commit under test must include the
+# `ENTRYPOINT []` fix in .github/docker/Dockerfile.ssut (voiptests
+# commit efd6a9f): the base image's entrypoint is the rtpproxy
+# service binary, and without clearing it the CI's
+# `docker create <image> voiptests-run-ssut-tests` invocation passes
+# the runner name to rtpproxy, which rejects it.
+#
+# Unavoidable staging, documented: until the package is published,
+# the downstream `sip25519-km==0.1.0` pin cannot resolve.  This
+# workflow therefore (a) installs the locally-built candidate wheel
+# in place of the pin, and (b) builds the SSUT image from a STAGED
+# copy of Dockerfile.ssut that installs the candidate wheel instead
+# of the unpublished name (the installed 0.1.0 satisfies the pinned
+# requirement locally, so no PyPI lookup happens).  Staging touches
+# CI workspaces only; shipped requirements keep the immutable pin and
+# product code has no local paths.  The PUBLISH job in
+# python-wheels.yml never consumes a candidate wheel (on the
+# published-release event it tests and publishes the release's own
+# attached bytes).
+#
+# Scenario runs use docker create / start -a / cp / rm (the SSUT
+# entrypoint deletes its test.logs directory on start, so it must NOT
+# be a bind mount); the log copy-out happens before removal and the
+# upload step runs always(), so failures preserve their logs.
+#
+# Run manually (Actions -> "sip25519-km cross-repo integration" ->
+# Run workflow) with BOTH inputs set to the exact commit SHAs that
+# will ship.
+#
+# Limitation: one rtppc transport type (udp) and one matrix
+# interpreter (3.12) per scheme; the full VoIPTests matrix (all
+# rtppc types / python versions / the default mm-auth suite) runs on
+# the VoIPTests CI after publication.
+name: sip25519-km cross-repo integration
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      b2bua_ref:
+        description: 'B2BUA commit SHA under test (exact 40-hex SHA; required, no default)'
+        required: true
+      voiptests_ref:
+        description: 'VoIPTests commit SHA under test (exact 40-hex SHA; required, no default)'
+        required: true
+
+jobs:
+  validate:
+    name: Validate candidate refs (exact 40-hex SHAs)
+    runs-on: ubuntu-latest
+    outputs:
+      b2bua_sha: ${{ steps.v.outputs.b2bua_sha }}
+      voiptests_sha: ${{ steps.v.outputs.voiptests_sha }}
+    steps:
+      - id: v
+        # inputs arrive as env (validated before any shell use); the
+        # outputs (exact 40-hex SHAs) are what downstream jobs consume
+        env:
+          B2BUA_REF: ${{ inputs.b2bua_ref }}
+          VOIPTESTS_REF: ${{ inputs.voiptests_ref }}
+        run: |
+          set -euo pipefail
+          B="${B2BUA_REF}"
+          V="${VOIPTESTS_REF}"
+          for pair in "b2bua_sha=$B" "voiptests_sha=$V"
+          do
+            name="${pair%%=*}"; ref="${pair#*=}"
+            if [ -z "$ref" ]; then
+              echo "::error::$name is empty -- pass the EXACT 40-hex commit SHA under review (inputs intentionally have no defaults)"
+              exit 1
+            fi
+            if ! [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error::$name='$ref' is not an exact 40-hex commit SHA"
+              exit 1
+            fi
+          done
+          echo "b2bua_sha=$B" >> "$GITHUB_OUTPUT"
+          echo "voiptests_sha=$V" >> "$GITHUB_OUTPUT"
+          echo "both refs are exact SHAs: OK"
+
+  build:
+    name: Build the candidate wheel (this commit)
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --sdist --outdir km/dist km
+          ls -l km/dist
+          cd km/dist
+          sha256sum sip25519_km-*.whl sip25519_km-*.tar.gz > km-dist.sha256
+          cat km-dist.sha256
+      - name: Upload candidate dist
+        uses: actions/upload-artifact@v6
+        with:
+          name: km-dist
+          path: km/dist
+          retention-days: 1
+
+  b2bua_integration:
+    name: Full B2BUA suite + X-only startup
+    needs: [build, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      B2BUA_SHA: ${{ needs.validate.outputs.b2bua_sha }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Checkout the B2BUA under test (exact commit)
+        uses: actions/checkout@v6
+        with:
+          repository: sippy/b2bua
+          ref: ${{ needs.validate.outputs.b2bua_sha }}
+          path: b2bua
+      - name: "Guard: the checked-out commit is the exact SHA and pins the package"
+        run: |
+          set -euo pipefail
+          [ "$(git -C b2bua rev-parse HEAD)" = "$B2BUA_SHA" ] || {
+            echo "::error::b2bua checkout is not at $B2BUA_SHA"
+            exit 1; }
+          grep -q '^sip25519-km==0.1.0$' b2bua/requirements.txt || {
+            echo "::error::b2bua@$B2BUA_SHA does not pin sip25519-km==0.1.0 -- not the commit under review"
+            exit 1; }
+          echo "b2bua @ $B2BUA_SHA pin: OK"
+      - name: Install deps + candidate wheel in place of the unpublished pin
+        run: |
+          set -euo pipefail
+          (cd "$GITHUB_WORKSPACE/dist" && sha256sum -c km-dist.sha256)
+          python -m venv /tmp/b2bvenv
+          /tmp/b2bvenv/bin/pip install --upgrade pip
+          # STAGING (verification only): the candidate wheel from this
+          # exact KM commit stands in for the still-unpublished pin.
+          /tmp/b2bvenv/bin/pip install "$GITHUB_WORKSPACE/dist"/sip25519_km-*.whl
+          grep -v '^sip25519-km==' b2bua/requirements.txt > /tmp/b2bua-reqs.txt
+          /tmp/b2bvenv/bin/pip install -r /tmp/b2bua-reqs.txt
+          /tmp/b2bvenv/bin/pip install "$GITHUB_WORKSPACE/b2bua"
+          /tmp/b2bvenv/bin/pip show sip25519-km sippy
+      - name: Run the FULL B2BUA test suite (strict Ristretto)
+        working-directory: b2bua
+        run: |
+          set -euo pipefail
+          /tmp/b2bvenv/bin/python -m unittest -v > /tmp/b2bua_suite.log 2>&1 || {
+            tail -n 40 /tmp/b2bua_suite.log; exit 1; }
+          tail -n 4 /tmp/b2bua_suite.log
+          # POSIX glob (not regex): "OK" or "OK (skipped=<digits>)"
+          okline="$(grep -a -E '^OK' /tmp/b2bua_suite.log | tail -n 1)"
+          case "$okline" in
+            OK) : ;;
+            OK\ \(skipped=[0-9]*\))
+              n="${okline#OK \(skipped=}"
+              n="${n%)}"
+              case "$n" in
+                *[!0-9]*|'') echo "malformed summary: $okline" >&2; exit 1 ;;
+              esac ;;
+            *) echo "full suite did not end in OK: ${okline:-<none>}" >&2
+               exit 1 ;;
+          esac
+          # The only permitted skip is the historical released-eddsa-
+          # 0.9.0 compatibility test (needs a locally kept 0.9.0 wheel
+          # artifact that a fresh checkout never has).  Every other
+          # skip -- in particular any Ristretto skip -- fails the job.
+          badskips="$(grep -a -E '\.\.\. skipped' /tmp/b2bua_suite.log | \
+            grep -a -vc 'released eddsa 0.9.0 wheel not present' || true)"
+          if [ "$badskips" != "0" ]; then
+            echo "unexpected skips:" >&2
+            grep -a -E '\.\.\. skipped' /tmp/b2bua_suite.log >&2
+            exit 1
+          fi
+          echo "full B2BUA suite: OK (0.9-wheel skip explicitly accounted for)"
+      - name: X-only startup check (fresh interpreter)
+        working-directory: b2bua
+        run: |
+          /tmp/b2bvenv/bin/python -c "
+          import sippy.UA, sys
+          bad = [m for m in ('sip25519_km.ristretto_schnorr',
+                             'sip25519_km.cli', 'sip25519_km.keygen')
+                 if m in sys.modules]
+          assert not bad, bad
+          print('import sippy.UA is X-only: OK')"
+
+  voiptests_integration:
+    name: Real test_run.sh, all 3 schemes
+    needs: [build, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      B2BUA_SHA: ${{ needs.validate.outputs.b2bua_sha }}
+      VOIPTESTS_SHA: ${{ needs.validate.outputs.voiptests_sha }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Checkout the B2BUA under test (exact commit)
+        uses: actions/checkout@v6
+        with:
+          repository: sippy/b2bua
+          ref: ${{ needs.validate.outputs.b2bua_sha }}
+          path: b2bua
+      - name: Checkout the VoIPTests under test (exact commit)
+        uses: actions/checkout@v6
+        with:
+          repository: sippy/voiptests
+          ref: ${{ needs.validate.outputs.voiptests_sha }}
+          path: voiptests
+      - name: "Guards: exact SHAs and the pinned package reference"
+        run: |
+          set -euo pipefail
+          [ "$(git -C b2bua rev-parse HEAD)" = "$B2BUA_SHA" ] || {
+            echo "::error::b2bua checkout is not at $B2BUA_SHA"; exit 1; }
+          [ "$(git -C voiptests rev-parse HEAD)" = "$VOIPTESTS_SHA" ] || {
+            echo "::error::voiptests checkout is not at $VOIPTESTS_SHA"; exit 1; }
+          grep -q 'sip25519-km==0.1.0' voiptests/.github/docker/Dockerfile.ssut || {
+            echo "::error::voiptests@$VOIPTESTS_SHA does not reference sip25519-km==0.1.0 -- not the commit under review"
+            exit 1; }
+          echo "both checkouts at the exact SHAs; voiptests pin: OK"
+      - name: Stage the build context (workspace-only)
+        run: |
+          set -euo pipefail
+          (cd "$GITHUB_WORKSPACE/dist" && sha256sum -c km-dist.sha256)
+          # 1) candidate wheel into the build context
+          rm -rf voiptests/km-candidate
+          mkdir -p voiptests/km-candidate
+          cp "$GITHUB_WORKSPACE/dist"/sip25519_km-*.whl voiptests/km-candidate/
+          # 2) SELF-CONTAINED clone of the exact B2BUA SHA under the
+          #    build context (voiptests/mm-src, so BuildKit can bind
+          #    mount it): its own .git directory (no worktree gitfile
+          #    pointer), --no-hardlinks (independent objects), origin
+          #    remote removed (no credentials / no pointer to any host
+          #    path), branch SIP25519 at the exact SHA so the image
+          #    build's `git clone -b SIP25519` + `git checkout <rev>`
+          #    resolve exactly.
+          rm -rf voiptests/mm-src
+          mkdir -p voiptests/mm-src
+          git -C b2bua update-ref refs/heads/SIP25519 "$B2BUA_SHA"
+          git clone --no-hardlinks b2bua voiptests/mm-src/b2bua
+          git -C voiptests/mm-src/b2bua remote set-url origin /dev/null
+          git -C voiptests/mm-src/b2bua rev-parse HEAD
+          [ "$(git -C voiptests/mm-src/b2bua rev-parse refs/heads/SIP25519)" = "$B2BUA_SHA" ] || {
+            echo "::error::staged clone branch SIP25519 is not at $B2BUA_SHA"; exit 1; }
+          echo "self-contained clone staged at voiptests/mm-src/b2bua"
+          # 3) staged Dockerfile (STAGING, CI workspace only):
+          #    a) bind-mount mm-src into the build_ssut_image RUN and
+          #       point MM_REPO at the CONTAINER path;
+          #    b) install the candidate wheel instead of the
+          #       unpublished pinned name (the installed 0.1.0
+          #       satisfies the pin locally -- no PyPI lookup);
+          #    c) strip mm-src from the baked image after COPY.
+          python - voiptests/.github/docker/Dockerfile.ssut \
+                 voiptests/.github/docker/Dockerfile.ssut.staged <<'EOF'
+          import sys
+          path, out = sys.argv[1], sys.argv[2]
+          s = open(path).read()
+          s2 = s.replace(
+              'RUN --mount=type=bind,source=cibits,target=cibits \\' + '\n',
+              'RUN --mount=type=bind,source=cibits,target=cibits \\\n --mount=type=bind,source=mm-src,target=/opt/mm-src \\' + '\n', 1)
+          assert s2 != s, 'build_ssut_image RUN anchor not found'
+          s2 = s2.replace(
+              '    DEBIAN_FRONTEND=noninteractive',
+              '    DEBIAN_FRONTEND=noninteractive \\\n    MM_REPO=/opt/mm-src/b2bua', 1)
+          assert 'MM_REPO=/opt/mm-src/b2bua' in s2, 'ENV anchor not found'
+          s2 = s2.replace(
+              'RUN set -eux; \\' + '\n',
+              'RUN --mount=type=bind,source=km-candidate,target=/opt/km-candidate \\\n set -eux; \\' + '\n', 1)
+          assert 'target=/opt/km-candidate' in s2, 'RUN set -eux anchor not found'
+          s2 = s2.replace(
+              '"${PYTHON_CMD}" -m pip install "sip25519-km==0.1.0"; \\' + '\n',
+              '"${PYTHON_CMD}" -m pip install /opt/km-candidate/*.whl; \\' + '\n', 1)
+          assert 'sip25519-km==0.1.0' not in s2, 'pinned name still present'
+          s2 = s2.replace(
+              'COPY . /opt/voiptests',
+              'COPY . /opt/voiptests\n\n# the staged B2BUA clone is a build-time input only (bind\n# mounted above); it is not part of the image\nRUN rm -rf /opt/voiptests/mm-src', 1)
+          assert 'rm -rf /opt/voiptests/mm-src' in s2, 'COPY anchor not found'
+          open(out, 'w').write(s2)
+          print('staged Dockerfile written')
+          EOF
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build the SSUT image (candidate KM + B2BUA under test)
+        working-directory: voiptests
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --file .github/docker/Dockerfile.ssut.staged \
+            --build-arg BASE_IMAGE=ghcr.io/sippy/rtpproxy:latest \
+            --build-arg MM_TYPE=b2bua \
+            --build-arg MM_BRANCH=SIP25519 \
+            --build-arg MM_REV="$B2BUA_SHA" \
+            --build-arg PYTHON_VERSION=3.12 \
+            --load \
+            -t voiptests-ssut-candidate .
+          docker image inspect voiptests-ssut-candidate --format 'image: {{.Id}}'
+      - name: Assert the image B2BUA revision is the exact SHA
+        run: |
+          set -euo pipefail
+          IMG_SHA="$(docker run --rm --entrypoint git voiptests-ssut-candidate -C /opt/voiptests/dist/b2bua rev-parse HEAD)"
+          [ "$IMG_SHA" = "$B2BUA_SHA" ] || {
+            echo "::error::image B2BUA revision $IMG_SHA != $B2BUA_SHA"; exit 1; }
+          echo "image B2BUA revision: $IMG_SHA (exact)"
+      - name: Run the real test_run.sh for all three SIP25519 schemes
+        working-directory: voiptests
+        run: |
+          set -euo pipefail
+          IMG=voiptests-ssut-candidate
+          mkdir -p "$GITHUB_WORKSPACE/test-logs"
+          for SCHEME in X25519-HKDF-SHA256 X25519-HMAC-SHA256 R25519-SCHNORR-SHA256
+          do
+            echo "=== scheme: $SCHEME (test_run.sh: debug + production)"
+            # create / start -a / cp / rm: the SSUT entrypoint deletes
+            # its test.logs directory on start, so it must not be a
+            # bind mount; the copy-out happens before removal.
+            CID="$(docker create --privileged \
+              --sysctl net.ipv6.conf.all.disable_ipv6=0 \
+              -e MM_TYPE=b2bua \
+              -e MM_BRANCH=SIP25519 \
+              -e RTPP_BRANCH=DOCKER \
+              -e RTPPC_TYPE=udp \
+              -e MM_AUTH="b2bua/sip25519/$SCHEME" \
+              -e ARTIFACT_FILES=b2bua.log \
+              "$IMG" voiptests-run-ssut-tests)"
+            set +e
+            docker start -a "$CID"
+            RC=$?
+            set -e
+            docker cp "$CID:/opt/voiptests/test.logs" \
+              "$GITHUB_WORKSPACE/test-logs/$SCHEME" || true
+            docker rm -f "$CID" > /dev/null
+            if [ "$RC" -ne 0 ]; then
+              echo "=== scheme $SCHEME FAILED (rc=$RC); logs preserved in test-logs/$SCHEME" >&2
+              exit 1
+            fi
+            echo "=== scheme $SCHEME: test_run.sh OK"
+          done
+      - name: Upload scenario test logs (always, even on failure)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: ssut-scenario-logs
+          path: test-logs
+          if-no-files-found: warn
+
+  # Loader roundtrip on a provisioned scenario: trust.key holds the
+  # CLIENT key (alice), so it is client.key that must verify.
+  provisioning_roundtrip:
+    name: Provisioning roundtrip (client key)
+    needs: [build, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VOIPTESTS_SHA: ${{ needs.validate.outputs.voiptests_sha }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: km-dist
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Checkout the VoIPTests under test (exact commit)
+        uses: actions/checkout@v6
+        with:
+          repository: sippy/voiptests
+          ref: ${{ needs.validate.outputs.voiptests_sha }}
+          path: voiptests
+      - name: Provision all three schemes + loader roundtrip
+        run: |
+          set -euo pipefail
+          # absolute paths (no cwd assumptions)
+          (cd "$GITHUB_WORKSPACE/dist" && sha256sum -c km-dist.sha256)
+          python -m venv /tmp/vtvenv
+          /tmp/vtvenv/bin/pip install --upgrade pip
+          /tmp/vtvenv/bin/pip install "$GITHUB_WORKSPACE/dist"/sip25519_km-*.whl
+          [ "$(git -C voiptests rev-parse HEAD)" = "$VOIPTESTS_SHA" ] || {
+            echo "::error::voiptests checkout is not at $VOIPTESTS_SHA"; exit 1; }
+          for SCHEME in X25519-HKDF-SHA256 X25519-HMAC-SHA256 R25519-SCHNORR-SHA256
+          do
+            D=$(mktemp -d)
+            (cd "$D" && PYTHON_CMD=/tmp/vtvenv/bin/python \
+               sh "${GITHUB_WORKSPACE}/voiptests/scenarios/b2bua/sip25519/common.sh" "$SCHEME")
+            /tmp/vtvenv/bin/python - "$D" <<'EOF'
+          import os, sys
+          d = sys.argv[1]
+          for f in ('server.key', 'client.key', 'trust.key', 'pins.key'):
+              p = os.path.join(d, 'sip25519_keys', f)
+              assert os.path.exists(p), p
+              assert oct(os.stat(p).st_mode & 0o777) == '0o600', p
+          cfg = open(os.path.join(d, 'b2bua.cfg')).read()
+          assert 'realm = 127.0.0.1, [::1]' in cfg
+          assert 'algos =' in cfg
+          print('scenario provisioning OK:', d)
+          EOF
+          done
+          D=$(mktemp -d)
+          (cd "$D" && PYTHON_CMD=/tmp/vtvenv/bin/python \
+             sh "${GITHUB_WORKSPACE}/voiptests/scenarios/b2bua/sip25519/common.sh" R25519-SCHNORR-SHA256)
+          /tmp/vtvenv/bin/python - "$D" <<'EOF'
+          import sys
+          d = sys.argv[1]
+          from sip25519_km import keyfile, trust
+          from sip25519_km import ristretto_schnorr
+          # trust.key holds the CLIENT (alice) key: verify client.key
+          secret, t = keyfile.load_private_file(
+              d + '/sip25519_keys/client.key', keyfile.KEY_TYPE_RISTRETTO255)
+          assert t == keyfile.KEY_TYPE_RISTRETTO255
+          pk = ristretto_schnorr.derive_public_key(secret)
+          store = trust.parse_keyfile(
+              open(d + '/sip25519_keys/trust.key').read(), '127.0.0.1')
+          assert store.verify('127.0.0.1', 'alice', pk), \
+              'client key must verify against trust.key'
+          # the SERVER key is NOT in the trust store (it is pinned in
+          # pins.key instead)
+          ssecret, _ = keyfile.load_private_file(
+              d + '/sip25519_keys/server.key', keyfile.KEY_TYPE_RISTRETTO255)
+          spk = ristretto_schnorr.derive_public_key(ssecret)
+          assert not store.is_known_key('127.0.0.1', spk), \
+              'server key must not be trusted via trust.key'
+          print('provisioned keyfiles load via the installed package: OK')
+          EOF
